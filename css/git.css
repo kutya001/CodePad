@@ -1,0 +1,53 @@
+/* ============================================================
+   GitHub: вкладка изменений, выбор репозитория, подключение
+   ============================================================ */
+.gh-pane { overflow: auto; }
+.gh-head { display: flex; align-items: center; gap: 9px; padding: 10px 10px 8px 12px; border-bottom: 1px solid var(--border); flex: none; }
+.gh-avatar { width: 26px; height: 26px; border-radius: 50%; flex: none; background: var(--panel2); }
+.gh-user { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.25; }
+.gh-user b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gh-user span { font-size: 11.5px; color: var(--ok); }
+.gh-actions { display: flex; flex-direction: column; gap: 8px; padding: 12px; }
+.gh-actions .cp-empty { padding: 6px 4px 2px; }
+.gh-repo-card { padding: 10px 12px; border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: 7px; flex: none; }
+.gh-repo-line { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.gh-repo-link { font-weight: 700; color: var(--text); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gh-repo-link:hover { color: var(--accent); text-decoration: underline; }
+.gh-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11.5px; color: var(--muted); }
+.gh-branch { display: inline-flex; align-items: center; gap: 4px; padding: 0 7px; border-radius: 9px; background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.gh-branch .ic { width: 12px; height: 12px; }
+.gh-btns { display: flex; gap: 4px; }
+.gh-btns .btn:first-child { flex: 1; }
+.gh-busy { display: flex; align-items: center; gap: 10px; padding: 16px 12px; color: var(--text2); font-size: 12.5px; }
+.gh-busy .boot-spinner { width: 18px; height: 18px; border-width: 2px; flex: none; }
+.gh-commit { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-bottom: 1px solid var(--border); flex: none; }
+.gh-commit textarea { resize: vertical; min-height: 44px; }
+.gh-changes { padding: 4px 0 12px; }
+.gh-changes .rp-sec-head { cursor: default; }
+.gh-change { display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px 0 12px; cursor: pointer; white-space: nowrap; color: var(--text2); }
+.gh-change:hover { background: var(--hover); color: var(--text); }
+.gh-name { flex: none; max-width: 55%; overflow: hidden; text-overflow: ellipsis; }
+.gh-dir { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 11px; color: var(--muted); }
+.gh-kind { width: 16px; text-align: center; font: 700 11px/1 var(--font-mono); flex: none; }
+.gh-change.kA .gh-kind { color: var(--ok); } .gh-change.kM .gh-kind { color: var(--warn); } .gh-change.kD .gh-kind { color: var(--err); }
+.gh-change.kD .gh-name { text-decoration: line-through; }
+.gh-change.conflict .gh-name { color: var(--err); font-weight: 600; }
+.gh-rev { width: 22px; height: 22px; opacity: 0; }
+.gh-change:hover .gh-rev { opacity: .8; }
+.gh-progress { display: flex; align-items: center; gap: 14px; }
+.gh-progress .boot-spinner { flex: none; }
+.gh-help { margin-top: 12px; padding: 10px 12px; border-radius: 8px; background: var(--panel2); border: 1px solid var(--border); font-size: 12.5px; line-height: 1.5; }
+.gh-help ol { margin: 6px 0 0; padding-left: 18px; }
+.gh-help li + li { margin-top: 4px; }
+.gh-help a { color: var(--accent); }
+.gh-repos { margin-top: 8px; max-height: 290px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; }
+.gh-repo { display: flex; align-items: center; gap: 9px; padding: 7px 10px; cursor: pointer; border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent); }
+.gh-repo:last-child { border-bottom: 0; }
+.gh-repo:hover { background: var(--hover); }
+.gh-repo.on { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+.gh-repo-main { flex: 1; min-width: 0; }
+.gh-repo-name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gh-repo-desc { font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gh-row2 { display: grid; grid-template-columns: 1fr; gap: 10px; }
+#sbGit .ic { color: var(--text2); }
+#sbGit.sb-dirty { color: var(--warn); font-weight: 600; }

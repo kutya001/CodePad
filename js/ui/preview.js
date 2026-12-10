@@ -297,7 +297,8 @@ function postToFrame(msg) {
 /* ---------- Какая страница показывается ---------- */
 async function webTargetPage(t) {
   if (!t) return null;
-  if (t.type === 'html') return { tab: t, path: t.path, key: t.path || 'tab:' + t.id, name: t.path || t.name };
+  const pk = state.project ? state.project.id + ':' : '';
+  if (t.type === 'html') return { tab: t, path: t.path, key: t.path ? pk + t.path : 'tab:' + t.id, name: t.path || t.name };
   if (!state.project) return null;
   const idx = await getFileIndex();
   const htmls = idx.filter(f => /\.html?$/i.test(f.name));
@@ -311,7 +312,7 @@ async function webTargetPage(t) {
   }
   if (!p) p = ordered[0] && ordered[0].path;
   if (!p) return null;
-  return { tab: findTabByPath(p), path: p, key: p, name: p };
+  return { tab: findTabByPath(p), path: p, key: pk + p, name: p };
 }
 async function pageMenu(anchor) {
   if (!state.project) { toast('Выбор страницы доступен в проекте', 'info'); return; }

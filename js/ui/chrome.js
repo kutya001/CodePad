@@ -12,7 +12,7 @@ const KEYMAP = {
   'Alt+Z': 'wordWrap', 'Ctrl+Equal': 'zoomIn', 'Ctrl+Shift+Equal': 'zoomIn', 'Ctrl+NumpadAdd': 'zoomIn', 'Ctrl+Minus': 'zoomOut', 'Ctrl+NumpadSubtract': 'zoomOut', 'Ctrl+Digit0': 'zoomReset',
   'Alt+PageDown': 'nextTab', 'Alt+PageUp': 'prevTab',
   'Shift+Alt+F': 'formatDoc', 'Ctrl+L': 'aiChat', 'Ctrl+I': 'aiEdit', 'Ctrl+Comma': 'settings',
-  'Ctrl+Shift+V': 'viewCycle', 'Ctrl+Enter': 'webRun', 'Ctrl+Backquote': 'webConsole',
+  'Ctrl+Shift+V': 'viewCycle', 'Ctrl+Shift+G': 'ghPanel', 'Ctrl+Enter': 'webRun', 'Ctrl+Backquote': 'webConsole',
 };
 /** Клавиши, которые обрабатывает сам Monaco — только для подписей */
 const EDITOR_KEYS = {
@@ -133,6 +133,17 @@ const MENUS = {
     mi('refreshTree', { icon: 'refresh', disabled: !state.project }),
     { sep: true },
     mi('closeProject', { disabled: !state.project }),
+  ],
+  'GitHub': () => [
+    mi('ghPanel', { icon: 'git-branch', label: 'Панель изменений' }),
+    { sep: true },
+    mi('ghOpen', { icon: 'github', label: 'Открыть репозиторий…' }),
+    mi('ghPublish', { icon: 'cloud-up', label: 'Опубликовать проект…', disabled: !state.project || !!git.link }),
+    { sep: true },
+    mi('ghPush', { icon: 'cloud-up', label: 'Отправить изменения', disabled: !git.link }),
+    mi('ghPull', { icon: 'cloud-down', label: 'Получить изменения', disabled: !git.link }),
+    { sep: true },
+    mi('ghConnect', { icon: 'key', label: ghConnected() ? 'Подключение и токен…' : 'Подключить GitHub…' }),
   ],
   'ИИ': () => [
     mi('aiChat', { icon: 'message', label: 'Открыть чат' }),
@@ -481,4 +492,5 @@ function statusMenus() {
     showMenu([{ header: 'Конец строки' }, { label: 'CRLF — Windows', checked: t.eol === 'CRLF', run: set('CRLF') }, { label: 'LF — Unix, macOS, веб', checked: t.eol === 'LF', run: set('LF') }], { anchor: e.currentTarget, above: true, align: 'right', minWidth: 200 });
   });
   $('#sbAi').addEventListener('click', () => aiReady() ? runCmd('aiChat') : aiSettingsDialog());
+  $('#sbGit').addEventListener('click', () => runCmd('ghPanel'));
 }

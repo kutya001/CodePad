@@ -369,6 +369,7 @@ function markSaved(tab, text, bytes) {
   IDB.del(draftKey(tab));
   renderTabs(); renderTreeMarks(); updateStatus(); updateTitle();
   if (tab === state.active) { updateDirtyDiff(tab); hideNotice(); }
+  if (git.link && tab.projectId && state.project && tab.projectId === state.project.id) gitStatusSoon();
 }
 async function saveAll() {
   let n = 0;

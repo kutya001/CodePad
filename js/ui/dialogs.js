@@ -71,6 +71,7 @@ function openShortcuts() {
     ['Поиск и переходы', [['Найти / заменить', 'Ctrl+F / Ctrl+H'], ['Найти в файлах проекта', 'Ctrl+Shift+F'], ['Перейти к строке', 'Ctrl+G'], ['К процедуре / объекту', 'Ctrl+Shift+O'], ['Палитра команд', 'F1'], ['Свернуть / развернуть блок', 'Ctrl+Shift+[ / ]']]],
     ['Вид', [['Панель проекта', 'Ctrl+B'], ['Панель структуры', 'Ctrl+Alt+B'], ['Перенос строк', 'Alt+Z'], ['Масштаб', 'Ctrl+= / Ctrl+−'], ['Просмотр Markdown/HTML', 'Ctrl+Shift+V'], ['Настройки', 'Ctrl+,']]],
     ['Веб-разработка', [['Обновить просмотр', 'Ctrl+Enter'], ['Выполнить JavaScript', 'Ctrl+Enter (в .js)'], ['Консоль', 'Ctrl+`'], ['Emmet: шаблон страницы', '! + Tab'], ['Emmet: разметка', 'ul>li*3 + Tab']]],
+    ['GitHub', [['Панель изменений', 'Ctrl+Shift+G'], ['Отправить из поля сообщения', 'Ctrl+Enter']]],
     ['ИИ-помощник', [['Открыть чат', 'Ctrl+L'], ['Изменить выделенное с ИИ', 'Ctrl+I'], ['Отправить сообщение', 'Enter'], ['Новая строка в сообщении', 'Shift+Enter'], ['Остановить ответ', 'Esc']]],
   ];
   const box = el('div', { class: 'shortcuts' });
@@ -152,7 +153,7 @@ async function renderWelcome() {
     action('file', 'Открыть файл', 'Один или несколько файлов', () => runCmd('openFile')),
     action('app-window', 'Мои проекты', 'Проекты, сохранённые в браузере', () => runCmd('projects'), '--c-css'),
     action('upload', 'Импорт из ZIP', 'Распаковать архив в новый проект', () => runCmd('importZip'), '--c-json'),
-    action('globe', 'Новый сайт', 'HTML + CSS + JS с живым просмотром', () => newProjectDialog('web'), '--c-html')));
+    action('github', 'Открыть с GitHub', 'Репозиторий как проект: правки и отправка обратно', () => runCmd('ghOpen'), '--c-html')));
   box.append(el('h3', { text: 'Новый файл' }), el('div', { class: 'wl-grid files' },
     tile('sql', 'SQL', 'newSql'), tile('vba', 'VBA', 'newVba'), tile('json', 'JSON', 'newJson'), tile('md', 'Markdown', 'newMd'), tile('html', 'HTML', 'newHtml'), tile('js', 'JavaScript', 'newJs')));
   const ready = aiReady();

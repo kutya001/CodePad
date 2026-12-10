@@ -115,7 +115,7 @@ async function projectsDialog() {
           act('trash', 'Удалить проект', async () => {
             if (!(await confirmDialog('Удалить проект', `Проект «${p.name}» и все его файлы будут удалены из браузера безвозвратно. Скачайте ZIP, если нужна копия.`, { okLabel: 'Удалить', danger: true }))) return;
             if (isCur && !(await closeProject())) return;
-            await VFS.remove(p.id);
+            await VFS.remove(p.id); IDB.del('gh:vp:' + p.id);
             const rec = await getRecent(); const r = rec.find(x => x.vpid === p.id); if (r) await removeRecent(r.id);
             toast('Проект удалён', 'ok', 1400);
             render(); renderWelcome();

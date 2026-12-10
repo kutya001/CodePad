@@ -31,6 +31,7 @@ async function init() {
     applyEditorOptions();
     renderTree(); renderTabs(); renderToolbar(); updateStatus(); updateTitle(); renderRightPanel();
     aiRenderTop();
+    gitRender();
     showWelcome();
     await restoreUntitled();
     await autoReopenProject();

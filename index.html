@@ -16,6 +16,7 @@
   <link rel="stylesheet" href="css/panels.css">
   <link rel="stylesheet" href="css/preview.css">
   <link rel="stylesheet" href="css/ai.css">
+  <link rel="stylesheet" href="css/git.css">
   <link rel="stylesheet" id="hljsLight" href="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.9.0/styles/github.min.css">
   <link rel="stylesheet" id="hljsDark" href="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.9.0/styles/github-dark.min.css" disabled>
 </head>
@@ -47,6 +48,7 @@
       <div class="sb-tabs">
         <button class="sb-tab on" type="button" data-tab="project">Проект</button>
         <button class="sb-tab" type="button" data-tab="search">Поиск</button>
+        <button class="sb-tab" type="button" data-tab="git" title="GitHub: изменения, отправка, получение (Ctrl+Shift+G)">GitHub</button>
       </div>
       <div class="sb-pane" id="paneProject">
         <div class="proj-head"><div class="proj-name" id="projName">Нет проекта</div><div class="proj-actions" id="projActions" hidden></div></div>
@@ -67,6 +69,7 @@
         <div class="fif-status" id="fifStatus"></div>
         <div class="fif-results" id="fifResults"></div>
       </div>
+      <div class="sb-pane gh-pane" id="paneGit" hidden></div>
     </aside>
     <div class="splitter" id="splitLeft" title="Потяните, чтобы изменить ширину"></div>
 
@@ -112,6 +115,7 @@
     <span class="sb-item sb-flash" id="sbFlash"></span>
     <span class="flex1"></span>
     <span class="sb-item sb-path" id="sbPath"></span>
+    <button class="sb-item" id="sbGit" type="button" hidden></button>
     <button class="sb-item" id="sbProblems" type="button"></button>
     <button class="sb-item" id="sbIndent" type="button" title="Отступ"></button>
     <button class="sb-item" id="sbEnc" type="button" title="Кодировка файла"></button>
@@ -169,6 +173,8 @@
   <script src="js/ui/dialogs.js"></script>
   <script src="js/ui/layout.js"></script>
   <script src="js/ui/projects.js"></script>
+  <script src="js/git/github.js"></script>
+  <script src="js/git/panel.js"></script>
   <script src="js/editor/providers.js"></script>
 
   <!-- Monaco Editor (CDN) и запуск -->

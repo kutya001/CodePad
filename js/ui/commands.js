@@ -426,6 +426,14 @@ function widthMenu() {
   ];
 }
 
+/* ---------- GitHub ---------- */
+cmd('ghPanel', 'GitHub: Панель изменений', () => { settings.sidebar = true; saveSettings(); applyLayout(); showSidebarTab('git'); });
+cmd('ghConnect', 'GitHub: Подключение и токен…', () => ghConnectDialog());
+cmd('ghOpen', 'GitHub: Открыть репозиторий…', () => ghOpenRepoDialog());
+cmd('ghPublish', 'GitHub: Опубликовать проект…', () => ghPublishDialog());
+cmd('ghPush', 'GitHub: Отправить изменения', () => { runCmd('ghPanel'); gitPush(); });
+cmd('ghPull', 'GitHub: Получить изменения', () => { runCmd('ghPanel'); gitPull(); });
+
 /* ---------- ИИ ---------- */
 cmd('aiChat', 'ИИ: Открыть чат', () => aiOpenPanel());
 cmd('aiEdit', 'ИИ: Изменить выделенное…', () => aiEditSelection(), { needsTab: true });

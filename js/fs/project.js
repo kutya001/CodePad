@@ -160,7 +160,7 @@ async function openProject(handle, { restore = true } = {}) {
   LS.set('lastProject', entry.id);
   if (restore && entry.session) await restoreSession(entry.session);
   updateTitle(); renderWelcome();
-  aiOnProjectChange();
+  aiOnProjectChange(); gitOnProjectChange();
   setTimeout(() => indexProjectSql(), 400);
   toast(`Проект «${handle.name}» открыт`, 'ok', 1800);
 }
@@ -174,7 +174,7 @@ async function closeProject() {
   state.project = null; state.fileIndex = null; state.sqlNames = null; state.webPage = null;
   LS.set('lastProject', null);
   renderTree(); updateTitle(); renderWelcome();
-  aiOnProjectChange();
+  aiOnProjectChange(); gitOnProjectChange();
   return true;
 }
 async function autoReopenProject() {
@@ -220,6 +220,7 @@ function renderTree() {
     }
   })(state.project.root, 0);
   host.append(frag);
+  if (git.link) gitStatusSoon();
   if (!shown) host.append(el('div', { class: 'cp-empty small', text: f === 'all' ? 'Папка пуста — создайте файл кнопкой «+» вверху или перетащите файлы сюда' : 'Нет файлов выбранного типа' }));
 }
 function treeRow(node, depth) {

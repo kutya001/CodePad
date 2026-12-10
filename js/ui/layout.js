@@ -47,6 +47,8 @@ function showSidebarTab(tab) {
   for (const b of $$('#sidebar .sb-tab')) b.classList.toggle('on', b.dataset.tab === tab);
   $('#paneProject').hidden = tab !== 'project';
   $('#paneSearch').hidden = tab !== 'search';
+  $('#paneGit').hidden = tab !== 'git';
+  if (tab === 'git') gitRefresh();
 }
 function renderTreeFilter() {
   const box = $('#treeFilter');
