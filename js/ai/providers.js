@@ -47,7 +47,7 @@ const ANTHROPIC_VERSION = '2026-10-21';
 
 /* ---------- Настройки и ключи ---------- */
 function aiConfig() {
-  const c = Object.assign({ provider: 'anthropic', models: {}, bases: {}, effort: {}, modelLists: {}, showThinking: true, maxTokens: 32000, remember: true, extra: '', ctx: { file: true, selection: true, tabs: false, tree: true, db: true } }, LS.get('ai', {}));
+  const c = Object.assign({ provider: 'anthropic', models: {}, bases: {}, effort: {}, modelLists: {}, showThinking: true, maxTokens: 32000, remember: true, extra: '', ctx: { file: true, selection: true, tabs: false, tree: true, db: true, mem: true } }, LS.get('ai', {}));
   c.effort = c.effort || {}; c.modelLists = c.modelLists || {};
   return c;
 }

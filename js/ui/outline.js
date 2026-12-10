@@ -91,6 +91,7 @@ function showRightTab(tab) {
   $('#paneOutline').hidden = tab !== 'outline';
   $('#paneAi').hidden = tab !== 'ai';
   $('#rightPanel').classList.toggle('ai-mode', tab === 'ai');
+  if (tab === 'ai') $('#rpType').hidden = true;
   if (tab === 'ai' && !ai.built) aiBuildPanel();
   if (tab === 'ai') aiRenderContext();
   else renderRightPanel();

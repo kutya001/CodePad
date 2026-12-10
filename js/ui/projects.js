@@ -37,10 +37,12 @@ async function newProjectDialog(preTemplate = 'web') {
   const locRow = el('div', { class: 'loc-row' },
     loc('browser', 'В браузере', 'Хранится здесь, без доступа к диску. Можно скачать ZIP.'),
     loc('disk', 'В папке на компьютере', hasFS ? 'Выберите место — внутри появится папка проекта.' : 'Нужен Chrome или Edge', !hasFS));
+  const memCb = el('input', { type: 'checkbox', checked: LS.get('newProjMemory', true) || null });
   const body = el('div', null,
     el('label', { class: 'field-label', text: 'Название проекта' }), nameInp, err,
     el('label', { class: 'field-label', text: 'Шаблон' }), grid,
-    el('label', { class: 'field-label', text: 'Где хранить' }), locRow);
+    el('label', { class: 'field-label', text: 'Где хранить' }), locRow,
+    el('label', { class: 'check', style: { marginTop: '12px' } }, memCb, el('span', { text: 'Память проекта для ИИ — AI.md и папка memory/ (буфер, решения, глоссарий, план)' })));
   const res = await openModal({
     title: 'Новый проект', width: 640, body, autofocus: false,
     onOpen: () => setTimeout(() => { nameInp.focus(); nameInp.select(); }, 40),
@@ -49,15 +51,17 @@ async function newProjectDialog(preTemplate = 'web') {
         const v = nameInp.value.trim();
         const m = validateName(v);
         if (m) { err.textContent = m; nameInp.focus(); return false; }
-        return { name: v, tplId, where };
+        LS.set('newProjMemory', memCb.checked);
+        return { name: v, tplId, where, memory: memCb.checked };
       }
     }]
   });
-  if (res) await createProject(res.name, PROJECT_TEMPLATES.find(t => t.id === res.tplId), res.where);
+  if (res) await createProject(res.name, PROJECT_TEMPLATES.find(t => t.id === res.tplId), res.where, { memory: res.memory });
 }
 
-async function createProject(name, tpl, where = 'browser') {
+async function createProject(name, tpl, where = 'browser', { memory = false } = {}) {
   const files = templateBytes(tpl, name);
+  if (memory) for (const [p, t] of Object.entries(memTemplates(name))) if (!files[p]) files[p] = encodeText(t, 'utf-8').bytes;
   try {
     let handle;
     if (where === 'disk') {

@@ -154,6 +154,10 @@ const MENUS = {
     mi('aiFix', { label: 'Найти ошибки' }),
     { sep: true },
     mi('aiNewChat', { icon: 'plus', label: 'Новый чат' }),
+    { sep: true },
+    mi('memSetup', { icon: 'book', label: 'Память проекта…', disabled: !state.project }),
+    mi('memClose', { icon: 'save', label: 'Закрыть сессию и обновить буфер', disabled: !state.project }),
+    mi('memDecision', { label: 'Записать решение в журнал', disabled: !state.project }),
     mi('aiSettings', { icon: 'key', label: 'Подключение и ключ API…' }),
   ],
   'Справка': () => [

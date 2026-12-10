@@ -442,6 +442,9 @@ cmd('aiExplain', 'ИИ: Объяснить код', () => aiAsk('Объясни,
 cmd('aiFix', 'ИИ: Найти ошибки', () => aiAsk('Найди ошибки и слабые места в этом коде и предложи исправления.'), { needsTab: true });
 cmd('aiSettings', 'ИИ: Настройки и ключ…', () => aiSettingsDialog());
 cmd('aiNewChat', 'ИИ: Новый чат', () => { aiOpenPanel(); aiNewChat(); });
+cmd('memSetup', 'ИИ: Память проекта…', () => memSetupDialog());
+cmd('memClose', 'ИИ: Закрыть сессию и обновить буфер', () => memCloseSession());
+cmd('memDecision', 'ИИ: Записать решение в журнал', () => memAddDecision());
 
 /* ---------- Наборы инструментов по типам ---------- */
 const VIEW_SEGMENT = full => ({
