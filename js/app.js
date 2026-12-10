@@ -26,6 +26,7 @@ async function init() {
     setupDnD();
     window.addEventListener('keydown', onGlobalKey, true);
     createEditor();
+    await dbLoadAll();
     applyTheme(settings.theme);
     applyLayout();
     applyEditorOptions();

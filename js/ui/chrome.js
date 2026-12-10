@@ -133,6 +133,8 @@ const MENUS = {
     mi('refreshTree', { icon: 'refresh', disabled: !state.project }),
     { sep: true },
     mi('closeProject', { disabled: !state.project }),
+    { sep: true },
+    mi('dbSchema', { icon: 'database', label: 'Схема базы данных SQL…' }),
   ],
   'GitHub': () => [
     mi('ghPanel', { icon: 'git-branch', label: 'Панель изменений' }),
@@ -441,6 +443,7 @@ function updateStatus() {
     if (nw) pb.append(el('span', { class: 'sb-warn', html: icon('alert') + `<span>${nw}</span>` }));
   }
   pb.title = ne || nw ? `Ошибок: ${ne}, предупреждений: ${nw} — показать список` : 'Проблем не найдено';
+  dbRenderStatus();
 }
 const updateStatusSoon = debounce(() => updateStatus(), 60);
 function updateTitle() {
@@ -493,4 +496,5 @@ function statusMenus() {
   });
   $('#sbAi').addEventListener('click', () => aiReady() ? runCmd('aiChat') : aiSettingsDialog());
   $('#sbGit').addEventListener('click', () => runCmd('ghPanel'));
+  $('#sbDb').addEventListener('click', () => dbDialog());
 }

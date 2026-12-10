@@ -14,11 +14,12 @@ const AI_SYSTEM = `Ты — ИИ-помощник, встроенный в ре�
 
 const AI_EDIT_SYSTEM = `Ты редактируешь фрагмент кода прямо в редакторе.
 Верни ТОЛЬКО новый вариант фрагмента целиком — один блок \`\`\` без пояснений до и после.
-Сохраняй отступы, стиль и язык исходного кода. SQL — T-SQL (MS SQL Server), VBA — Excel VBA. Комментарии — по-русски.`;
+Сохраняй отступы, стиль и язык исходного кода. SQL — T-SQL (MS SQL Server), VBA — Excel VBA. Комментарии — по-русски.
+Если дан фрагмент схемы базы — используй только её таблицы и столбцы, не придумывай имена.`;
 
 const AI_QUICK = {
   common: [['Объясни код', 'Объясни, что делает этот код — кратко и по шагам.'], ['Найди ошибки', 'Найди ошибки и слабые места в этом коде и предложи исправления.'], ['Добавь комментарии', 'Добавь понятные комментарии к коду. Верни файл целиком.'], ['Улучши', 'Улучши читаемость и качество этого кода, не меняя поведение. Верни файл целиком.']],
-  sql: [['Оптимизируй запрос', 'Оптимизируй этот запрос для MS SQL Server: индексы, условия, лишние подзапросы. Объясни, что изменил.'], ['Объясни запрос', 'Объясни запрос по шагам: какие таблицы, соединения, фильтры и что получится в результате.'], ['Найди ошибки', 'Проверь этот T-SQL на ошибки и опасные места (NULL, деление на ноль, дубли при JOIN).'], ['Перепиши через CTE', 'Перепиши запрос через CTE, чтобы его было легче читать.']],
+  sql: [['Запрос к базе…', 'Напиши запрос к базе: ', true], ['Оптимизируй запрос', 'Оптимизируй этот запрос для MS SQL Server: индексы, условия, лишние подзапросы. Объясни, что изменил.'], ['Объясни запрос', 'Объясни запрос по шагам: какие таблицы, соединения, фильтры и что получится в результате.'], ['Найди ошибки', 'Проверь этот T-SQL на ошибки и опасные места (NULL, деление на ноль, дубли при JOIN).'], ['Перепиши через CTE', 'Перепиши запрос через CTE, чтобы его было легче читать.']],
   vba: [['Обработка ошибок', 'Добавь в процедуры обработку ошибок (On Error GoTo) и корректное восстановление настроек Application. Верни модуль целиком.'], ['Ускорь макрос', 'Ускорь макрос: массивы вместо ячеек, ScreenUpdating, Calculation. Верни модуль целиком.'], ['Найди ошибки', 'Найди ошибки в этом VBA-коде и предложи исправления.'], ['Объясни макрос', 'Объясни, что делает этот макрос, по шагам.']],
   html: [['Сделай адаптивным', 'Сделай страницу адаптивной для телефона и планшета. Верни изменённые файлы целиком.'], ['Улучши дизайн', 'Сделай дизайн страницы современнее и аккуратнее. Верни изменённые файлы целиком.'], ['Проверь доступность', 'Проверь страницу на доступность и SEO: alt, заголовки, контраст, семантика. Предложи исправления.'], ['Добавь раздел…', 'Добавь на страницу раздел: ', true]],
   css: [['Сделай адаптивным', 'Добавь адаптивность (медиа-запросы) к этим стилям. Верни файл целиком.'], ['Тёмная тема', 'Добавь тёмную тему через prefers-color-scheme и CSS-переменные. Верни файл целиком.'], ['Упрости стили', 'Упрости и упорядочь эти стили, убери дублирование. Верни файл целиком.']],
@@ -80,7 +81,7 @@ function aiBuildPanel() {
   send.addEventListener('click', () => ai.busy ? aiStop() : aiSend());
   msgs.addEventListener('click', aiOnMessagesClick);
   ai.built = true;
-  ai.ctx = Object.assign({ file: true, selection: true, tabs: false, tree: true }, aiConfig().ctx);
+  ai.ctx = Object.assign({ file: true, selection: true, tabs: false, tree: true, db: true }, aiConfig().ctx);
   aiRenderTop(); aiRenderContext();
   aiLoadChat();
 }
@@ -172,7 +173,7 @@ function aiEffortMenu(anchor) {
 
 /* ---------- Контекст ---------- */
 const tokEst = n => n < 1000 ? n + '' : (n / 1000).toFixed(n < 10000 ? 1 : 0).replace('.', ',') + ' тыс.';
-async function aiBuildContext() {
+async function aiBuildContext(question) {
   const parts = [], labels = [];
   const t = state.active;
   if (t && ai.ctx.file) {
@@ -205,9 +206,17 @@ async function aiBuildContext() {
       labels.push('структура проекта');
     }
   }
+  if (ai.ctx.db && dbHasAny()) {
+    const sel = t && editor && editor.getModel() === t.model && !editor.getSelection().isEmpty() ? t.model.getValueInRange(editor.getSelection()) : '';
+    const code = t ? (sel || t.model.getValue()).slice(0, 200000) : '';
+    parts.push(dbContextFor(code, question || ''));
+    labels.push('схема ' + dbActive().name);
+  }
   const text = parts.join('\n\n');
   return { text, labels, tokens: Math.round(text.length / 3.5) };
 }
+/** Можно ли дать ИИ инструменты поиска по схеме */
+function aiDbTools() { return !!(ai.ctx.db && dbHasAny() && aiCurrent().def.proto !== 'gemini'); }
 function aiCtxChip(key, label, title) {
   const b = el('button', { class: 'chip' + (ai.ctx[key] ? ' on' : ''), type: 'button', title, text: label });
   b.addEventListener('click', () => { ai.ctx[key] = !ai.ctx[key]; const cfg = aiConfig(); cfg.ctx = ai.ctx; aiSaveConfig(cfg); aiRenderContext(); });
@@ -223,6 +232,7 @@ async function aiRenderContext() {
   if (sel && !sel.isEmpty()) box.append(aiCtxChip('selection', `✂ строки ${sel.startLineNumber}–${sel.endLineNumber}`, 'Отметить выделенный фрагмент'));
   if (state.tabs.length > 1) box.append(aiCtxChip('tabs', `🗂 вкладки (${state.tabs.length - 1})`, 'Отправлять остальные открытые файлы'));
   if (state.project) box.append(aiCtxChip('tree', '🌳 структура', 'Отправлять список файлов проекта'));
+  if (dbHasAny()) box.append(aiCtxChip('db', '🗄 схема БД', `ИИ видит схему базы ${dbActive().name}: имена таблиц, столбцов, типы, связи и описания — данных из таблиц нет. ` + (aiCurrent().def.proto !== 'gemini' ? 'Нужные таблицы он находит сам через поиск по схеме.' : 'С Gemini передаётся только фрагмент схемы по текущему коду и вопросу.')));
   const size = el('span', { class: 'ai-ctx-size', text: '' });
   box.append(size);
   const c = await aiBuildContext();
@@ -244,6 +254,11 @@ const aiContextSoon = debounce(() => aiRenderContext(), 400);
 /* ---------- Отправка ---------- */
 function aiSystemPrompt() {
   let s = AI_SYSTEM;
+  if (ai.ctx.db && dbHasAny()) {
+    s += `\n\nУ пользователя загружена схема базы данных MS SQL Server (${dbSummary()}). Пиши запросы только по реальным таблицам и столбцам этой схемы и не придумывай имена.`;
+    if (aiDbTools()) s += ' Если точных имён нет в присланном фрагменте — сначала найди их инструментами: search_schema (поиск по словам, имена обычно английские), describe_tables (столбцы, типы, ключи, связи), list_objects. Ищи несколькими словами сразу и смотри связи через внешние ключи, прежде чем писать JOIN.';
+    s += ' Учитывай размер таблиц: для больших таблиц избегай SELECT * без условий и предлагай фильтры по ключам и датам.';
+  }
   const extra = (aiConfig().extra || '').trim();
   if (extra) s += '\n\nДополнительные указания пользователя:\n' + extra;
   return s;
@@ -272,7 +287,7 @@ async function aiSend(text) {
   text = (text != null ? text : input.value).trim();
   if (!text || ai.busy) return;
   if (!aiReady()) { aiOpenPanel(); aiSettingsDialog(); return; }
-  const ctx = await aiBuildContext();
+  const ctx = await aiBuildContext(text);
   ai.messages.push({ role: 'user', text, ctx: ctx.text, ctxLabels: ctx.labels, ts: Date.now() });
   input.value = ''; input.style.height = 'auto';
   await aiRun();
@@ -284,10 +299,13 @@ async function aiRun() {
   aiRenderMessages(true);
   ai.busy = true; ai.ctrl = new AbortController(); aiRenderSend();
   const history = aiHistory(ai.messages.length - 1);
+  const tools = aiDbTools();
   try {
     await aiStream({
       system: aiSystemPrompt(), messages: history, signal: ai.ctrl.signal,
+      tools: tools ? DB_TOOLS : null, runTool: tools ? (name, input) => dbRunTool(name, input) : null,
       on: {
+        tool: x => { (asst.steps = asst.steps || []).push(dbToolLabel(x.name, x.input, x.result)); aiUpdateMsgSoon(asst); },
         text: d => { asst.text += d; aiUpdateMsgSoon(asst); },
         thinking: d => { asst.thinking += d; aiUpdateMsgSoon(asst); },
         usage: u => { asst.usage = u; },
@@ -414,6 +432,7 @@ function aiMsgView(m, isLast) {
     return wrap;
   }
   wrap.append(el('div', { class: 'ai-who', html: icon('sparkles') + '<span>ИИ</span>' }, el('small', { text: aiModelLabel(m.model) + (m.effort && m.effort !== 'auto' ? ' · ' + EFFORT_LABEL[m.effort].toLowerCase() : ''), title: m.model || '' })));
+  if (m.steps && m.steps.length) wrap.append(el('div', { class: 'ai-steps' }, ...m.steps.map(s => el('div', { html: icon('database') + `<span>${escHtml(s)}</span>` }))));
   if (m.thinking) {
     const d = el('details', { class: 'ai-think' }, el('summary', { text: m.pending && !m.text ? 'Размышляет…' : 'Ход рассуждений' }), el('div', { text: m.thinking }));
     wrap.append(d);
@@ -624,6 +643,7 @@ async function aiEditSelection(preset) {
   const lang = fenceLang(tab.type, tab.lang);
   const full = m.getValue();
   let prompt = `Файл: ${tab.path || tab.name}\n`;
+  if (tab.type === 'sql' && ai.ctx.db && dbHasAny()) prompt += dbContextFor(original + '\n' + (whole ? '' : full.slice(0, 100000)), instruction, { budget: 16000 }) + '\n\n';
   if (!whole && full.length < 80000) prompt += `Весь файл для понимания контекста:\n\`\`\`${lang}\n${full}\n\`\`\`\n\n`;
   prompt += (whole ? 'Изменяемый код (весь файл):' : `Изменяемый фрагмент (строки ${r.startLineNumber}–${r.endLineNumber}):`) + `\n\`\`\`${lang}\n${original}\n\`\`\`\n\nЗадача: ${instruction}\n\nВерни только новый вариант ${whole ? 'файла' : 'фрагмента'} целиком в одном блоке кода.`;
   const ctrl = new AbortController();

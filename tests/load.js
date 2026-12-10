@@ -7,7 +7,7 @@ const vm = require('vm');
 const ROOT = path.join(__dirname, '..');
 const FILES = [
   'js/core/utils.js', 'js/core/zip.js', 'js/fs/encoding.js', 'js/lang/types.js',
-  'js/lang/sql.js', 'js/lang/json.js', 'js/lang/vba.js', 'js/lang/markdown.js', 'js/lang/web.js',
+  'js/lang/sql.js', 'js/lang/json.js', 'js/lang/vba.js', 'js/lang/markdown.js', 'js/lang/web.js', 'js/db/schema.js',
 ];
 
 function load() {

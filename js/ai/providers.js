@@ -47,7 +47,7 @@ const ANTHROPIC_VERSION = '2026-10-21';
 
 /* ---------- Настройки и ключи ---------- */
 function aiConfig() {
-  const c = Object.assign({ provider: 'anthropic', models: {}, bases: {}, effort: {}, modelLists: {}, showThinking: true, maxTokens: 32000, remember: true, extra: '', ctx: { file: true, selection: true, tabs: false, tree: true } }, LS.get('ai', {}));
+  const c = Object.assign({ provider: 'anthropic', models: {}, bases: {}, effort: {}, modelLists: {}, showThinking: true, maxTokens: 32000, remember: true, extra: '', ctx: { file: true, selection: true, tabs: false, tree: true, db: true } }, LS.get('ai', {}));
   c.effort = c.effort || {}; c.modelLists = c.modelLists || {};
   return c;
 }
@@ -195,91 +195,165 @@ function aiNetworkError(provider, base, e) {
 /**
  * Потоковый запрос.
  * messages: [{ role: 'user'|'assistant', content: string }]
- * on: { text(delta), thinking(delta), usage({input, output}), done(stopReason) }
+ * on: { text(delta), thinking(delta), usage({input, output}), done(stopReason), tool({name, input, result}) }
+ * tools: [{ name, description, schema }] + runTool(name, input) → string — ИИ может вызывать инструменты
+ * (Claude и OpenAI-совместимые сервисы; у Gemini инструменты не передаются).
  */
-async function aiStream({ system, messages, maxTokens, signal, on = {}, override = {} }) {
+async function aiStream({ system, messages, maxTokens, signal, on = {}, override = {}, tools = null, runTool = null }) {
   const cur = Object.assign(aiCurrent(), override);
   const { provider, def, key, model, base } = cur;
   if (!model) throw new AiError('Не выбрана модель — откройте настройки ИИ.', 'config');
   if (!key && !def.keyOptional) throw new AiError('Не указан ключ API — откройте настройки ИИ.', 'auth');
   const effort = aiEffortFor(provider, model, cur.effort || 'auto');
   const showThinking = cur.cfg.showThinking !== false;
+  const useTools = !!(tools && tools.length && runTool && def.proto !== 'gemini');
   let maxTok = maxTokens || cur.cfg.maxTokens || 32000;
-  let url, headers, body;
-  if (def.proto === 'anthropic') {
-    url = base + '/v1/messages';
-    headers = { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': ANTHROPIC_VERSION, 'anthropic-dangerous-direct-browser-access': 'true' };
-    const caps = claudeCaps(model);
-    // на высоких уровнях модели нужно место и для размышлений, и для ответа
-    if ((effort === 'xhigh' || effort === 'max') && !maxTokens) maxTok = Math.max(maxTok, 64000);
-    body = { model, max_tokens: maxTok, stream: true, messages };
-    if (system) body.system = system;
-    if (effort === 'off' && caps.off) body.thinking = { type: caps.off };
-    else {
-      if (effort !== 'auto' && effort !== 'off') body.output_config = { effort };
-      // у Claude 5 размышления включены всегда, но их текст по умолчанию скрыт — просим краткое изложение
-      if (showThinking && (caps.v5 || caps.legacyAdaptive)) body.thinking = { type: 'adaptive', display: 'summarized' };
-    }
-  } else if (def.proto === 'gemini') {
-    url = `${base}/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`;
-    headers = { 'content-type': 'application/json', 'x-goog-api-key': key };
-    body = { contents: messages.map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })) };
-    if (system) body.systemInstruction = { parts: [{ text: system }] };
-    const tc = {};
-    if (showThinking && effort !== 'off') tc.includeThoughts = true;
-    if (effort !== 'auto') {
-      if (/gemini-2\.5/i.test(model)) tc.thinkingBudget = { off: 0, low: 1024, medium: 8192, high: 24576 }[effort];
-      else tc.thinkingLevel = effort;
-    }
-    if (Object.keys(tc).length) body.generationConfig = { thinkingConfig: tc };
-  } else {
-    url = base + '/chat/completions';
-    headers = { 'content-type': 'application/json' };
-    if (key) headers.authorization = 'Bearer ' + key;
-    if (provider === 'openrouter') { headers['X-Title'] = 'CodePad'; }
-    body = { model, stream: true, messages: system ? [{ role: 'system', content: system }, ...messages] : messages };
-    if (provider === 'openai') body.stream_options = { include_usage: true };
-    if (effort !== 'auto') {
-      if (provider === 'openrouter') body.reasoning = { effort: effort === 'off' ? 'none' : effort };
-      else body.reasoning_effort = effort === 'off' ? 'none' : effort;
-    }
-  }
-  let res;
-  try { res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal }); }
-  catch (e) { throw aiNetworkError(provider, base, e); }
-  if (!res.ok) throw await aiHttpError(res, provider);
-  if (!res.body) throw new AiError('Сервис вернул пустой ответ.', 'http');
-  let stop = null;
+  const msgs = messages.map(m => Object.assign({}, m));
   const usage = { input: 0, output: 0 };
-  for await (const ev of sseEvents(res, signal)) {
-    if (ev.data === '[DONE]') break;
-    let j; try { j = JSON.parse(ev.data); } catch { continue; }
+  let stop = null, wroteText = false;
+  const MAX_ROUNDS = 10;
+  for (let round = 0; round < MAX_ROUNDS; round++) {
+    const lastRound = round === MAX_ROUNDS - 1;
+    let url, headers, body;
     if (def.proto === 'anthropic') {
-      if (j.type === 'content_block_delta') {
-        if (j.delta.type === 'text_delta') on.text && on.text(j.delta.text);
-        else if (j.delta.type === 'thinking_delta' && j.delta.thinking) on.thinking && on.thinking(j.delta.thinking);
-      } else if (j.type === 'message_start' && j.message && j.message.usage) usage.input = j.message.usage.input_tokens || 0;
-      else if (j.type === 'message_delta') { if (j.usage) usage.output = j.usage.output_tokens || usage.output; if (j.delta && j.delta.stop_reason) stop = j.delta.stop_reason; }
-      else if (j.type === 'error') throw new AiError('Claude: ' + ((j.error && j.error.message) || 'ошибка во время ответа'), 'http');
-    } else if (def.proto === 'gemini') {
-      const c = j.candidates && j.candidates[0];
-      if (c && c.content && c.content.parts) for (const part of c.content.parts) { if (!part.text) continue; if (part.thought) on.thinking && on.thinking(part.text); else on.text && on.text(part.text); }
-      if (c && c.finishReason) stop = c.finishReason;
-      if (j.usageMetadata) { usage.input = j.usageMetadata.promptTokenCount || 0; usage.output = (j.usageMetadata.candidatesTokenCount || 0) + (j.usageMetadata.thoughtsTokenCount || 0); }
-      if (j.promptFeedback && j.promptFeedback.blockReason) throw new AiError('Gemini отказался отвечать: ' + j.promptFeedback.blockReason, 'http');
-      if (j.error) throw new AiError('Gemini: ' + j.error.message, 'http');
-    } else {
-      if (j.error) throw new AiError(AI_PROVIDERS[provider].short + ': ' + (j.error.message || 'ошибка'), 'http');
-      const ch = j.choices && j.choices[0];
-      if (ch && ch.delta) {
-        const rd = Array.isArray(ch.delta.reasoning_details) ? ch.delta.reasoning_details.map(x => x.text || x.summary || '').join('') : '';
-        const r = rd || ch.delta.reasoning || ch.delta.reasoning_content;
-        if (r) on.thinking && on.thinking(r);
-        if (ch.delta.content) on.text && on.text(ch.delta.content);
+      url = base + '/v1/messages';
+      headers = { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': ANTHROPIC_VERSION, 'anthropic-dangerous-direct-browser-access': 'true' };
+      const caps = claudeCaps(model);
+      // на высоких уровнях модели нужно место и для размышлений, и для ответа
+      if ((effort === 'xhigh' || effort === 'max') && !maxTokens) maxTok = Math.max(maxTok, 64000);
+      body = { model, max_tokens: maxTok, stream: true, messages: msgs };
+      if (system) body.system = system;
+      if (effort === 'off' && caps.off) body.thinking = { type: caps.off };
+      else {
+        if (effort !== 'auto' && effort !== 'off') body.output_config = { effort };
+        // у Claude 5 размышления включены всегда, но их текст по умолчанию скрыт — просим краткое изложение
+        if (showThinking && (caps.v5 || caps.legacyAdaptive)) body.thinking = { type: 'adaptive', display: 'summarized' };
       }
-      if (ch && ch.finish_reason) stop = ch.finish_reason;
-      if (j.usage) { usage.input = j.usage.prompt_tokens || 0; usage.output = j.usage.completion_tokens || 0; }
+      if (useTools) {
+        body.tools = tools.map(t => ({ name: t.name, description: t.description, input_schema: t.schema }));
+        if (lastRound) body.tool_choice = { type: 'none' };
+      }
+    } else if (def.proto === 'gemini') {
+      url = `${base}/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`;
+      headers = { 'content-type': 'application/json', 'x-goog-api-key': key };
+      body = { contents: msgs.map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })) };
+      if (system) body.systemInstruction = { parts: [{ text: system }] };
+      const tc = {};
+      if (showThinking && effort !== 'off') tc.includeThoughts = true;
+      if (effort !== 'auto') {
+        if (/gemini-2\.5/i.test(model)) tc.thinkingBudget = { off: 0, low: 1024, medium: 8192, high: 24576 }[effort];
+        else tc.thinkingLevel = effort;
+      }
+      if (Object.keys(tc).length) body.generationConfig = { thinkingConfig: tc };
+    } else {
+      url = base + '/chat/completions';
+      headers = { 'content-type': 'application/json' };
+      if (key) headers.authorization = 'Bearer ' + key;
+      if (provider === 'openrouter') { headers['X-Title'] = 'CodePad'; }
+      body = { model, stream: true, messages: system ? [{ role: 'system', content: system }, ...msgs] : msgs };
+      if (provider === 'openai') body.stream_options = { include_usage: true };
+      if (effort !== 'auto') {
+        if (provider === 'openrouter') body.reasoning = { effort: effort === 'off' ? 'none' : effort };
+        else body.reasoning_effort = effort === 'off' ? 'none' : effort;
+      }
+      if (useTools) {
+        body.tools = tools.map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.schema } }));
+        if (lastRound) body.tool_choice = 'none';
+      }
     }
+    let res;
+    try { res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal }); }
+    catch (e) { throw aiNetworkError(provider, base, e); }
+    if (!res.ok) throw await aiHttpError(res, provider);
+    if (!res.body) throw new AiError('Сервис вернул пустой ответ.', 'http');
+    // текст нового круга отделяем от предыдущего
+    let roundText = false;
+    const text = d => { if (!d) return; if (!roundText && wroteText) on.text && on.text('\n\n'); roundText = wroteText = true; on.text && on.text(d); };
+    const blocks = [];                // Claude: блоки ответа (нужны для продолжения после вызова инструментов)
+    const calls = [];                 // OpenAI-совместимые: вызовы функций
+    let oaText = '', oaReasoning = [];
+    for await (const ev of sseEvents(res, signal)) {
+      if (ev.data === '[DONE]') break;
+      let j; try { j = JSON.parse(ev.data); } catch { continue; }
+      if (def.proto === 'anthropic') {
+        if (j.type === 'content_block_start') {
+          const b = Object.assign({}, j.content_block);
+          if (b.type === 'tool_use') { b._json = ''; b.input = {}; }
+          blocks[j.index] = b;
+        } else if (j.type === 'content_block_delta') {
+          const b = blocks[j.index] || (blocks[j.index] = { type: 'text', text: '' });
+          if (j.delta.type === 'text_delta') { b.text = (b.text || '') + j.delta.text; text(j.delta.text); }
+          else if (j.delta.type === 'thinking_delta') { b.thinking = (b.thinking || '') + j.delta.thinking; if (j.delta.thinking) on.thinking && on.thinking(j.delta.thinking); }
+          else if (j.delta.type === 'signature_delta') b.signature = (b.signature || '') + j.delta.signature;
+          else if (j.delta.type === 'input_json_delta') b._json += j.delta.partial_json || '';
+        } else if (j.type === 'content_block_stop') {
+          const b = blocks[j.index];
+          if (b && b.type === 'tool_use') { try { b.input = b._json ? JSON.parse(b._json) : {}; } catch { b.input = {}; } delete b._json; }
+        } else if (j.type === 'message_start' && j.message && j.message.usage) usage.input += j.message.usage.input_tokens || 0;
+        else if (j.type === 'message_delta') { if (j.usage) usage.output += j.usage.output_tokens || 0; if (j.delta && j.delta.stop_reason) stop = j.delta.stop_reason; }
+        else if (j.type === 'error') throw new AiError('Claude: ' + ((j.error && j.error.message) || 'ошибка во время ответа'), 'http');
+      } else if (def.proto === 'gemini') {
+        const c = j.candidates && j.candidates[0];
+        if (c && c.content && c.content.parts) for (const part of c.content.parts) { if (!part.text) continue; if (part.thought) on.thinking && on.thinking(part.text); else text(part.text); }
+        if (c && c.finishReason) stop = c.finishReason;
+        if (j.usageMetadata) { usage.input = j.usageMetadata.promptTokenCount || 0; usage.output = (j.usageMetadata.candidatesTokenCount || 0) + (j.usageMetadata.thoughtsTokenCount || 0); }
+        if (j.promptFeedback && j.promptFeedback.blockReason) throw new AiError('Gemini отказался отвечать: ' + j.promptFeedback.blockReason, 'http');
+        if (j.error) throw new AiError('Gemini: ' + j.error.message, 'http');
+      } else {
+        if (j.error) throw new AiError(AI_PROVIDERS[provider].short + ': ' + (j.error.message || 'ошибка'), 'http');
+        const ch = j.choices && j.choices[0];
+        if (ch && ch.delta) {
+          const d = ch.delta;
+          if (Array.isArray(d.reasoning_details)) for (const r of d.reasoning_details) {
+            const prev = oaReasoning[oaReasoning.length - 1];
+            if (prev && prev.type === r.type && (prev.index === r.index || r.index == null)) { for (const k of ['text', 'summary', 'data', 'signature']) if (r[k]) prev[k] = (prev[k] || '') + r[k]; }
+            else oaReasoning.push(Object.assign({}, r));
+          }
+          const rd = Array.isArray(d.reasoning_details) ? d.reasoning_details.map(x => x.text || x.summary || '').join('') : '';
+          const r = rd || d.reasoning || d.reasoning_content;
+          if (r) on.thinking && on.thinking(r);
+          if (d.content) { oaText += d.content; text(d.content); }
+          if (Array.isArray(d.tool_calls)) for (const tc of d.tool_calls) {
+            const k = tc.index != null ? tc.index : calls.length;
+            const c = calls[k] || (calls[k] = { id: '', name: '', args: '' });
+            if (tc.id) c.id = tc.id;
+            if (tc.function && tc.function.name) c.name += tc.function.name;
+            if (tc.function && tc.function.arguments) c.args += tc.function.arguments;
+          }
+        }
+        if (ch && ch.finish_reason) stop = ch.finish_reason;
+        if (j.usage) { usage.input += j.usage.prompt_tokens || 0; usage.output += j.usage.completion_tokens || 0; }
+      }
+    }
+    if (!useTools) break;
+    // вызовы инструментов → выполняем и продолжаем разговор
+    if (def.proto === 'anthropic') {
+      const uses = blocks.filter(b => b && b.type === 'tool_use');
+      if (stop !== 'tool_use' || !uses.length) break;
+      msgs.push({ role: 'assistant', content: blocks.filter(Boolean) });
+      const results = [];
+      for (const u of uses) {
+        let out;
+        try { out = String(await runTool(u.name, u.input)); } catch (e) { out = 'Ошибка инструмента: ' + e.message; }
+        on.tool && on.tool({ name: u.name, input: u.input, result: out });
+        results.push({ type: 'tool_result', tool_use_id: u.id, content: out });
+      }
+      msgs.push({ role: 'user', content: results });
+    } else {
+      const list = calls.filter(c => c && c.name);
+      if (!list.length) break;
+      const am = { role: 'assistant', content: oaText || null, tool_calls: list.map((c, k) => ({ id: c.id || 'call_' + round + '_' + k, type: 'function', function: { name: c.name, arguments: c.args || '{}' } })) };
+      if (oaReasoning.length) am.reasoning_details = oaReasoning;
+      msgs.push(am);
+      for (const tc of am.tool_calls) {
+        let input = {}; try { input = JSON.parse(tc.function.arguments || '{}'); } catch { }
+        let out;
+        try { out = String(await runTool(tc.function.name, input)); } catch (e) { out = 'Ошибка инструмента: ' + e.message; }
+        on.tool && on.tool({ name: tc.function.name, input, result: out });
+        msgs.push({ role: 'tool', tool_call_id: tc.id, content: out });
+      }
+    }
+    if (signal && signal.aborted) break;
   }
   on.usage && on.usage(usage);
   on.done && on.done(stop);

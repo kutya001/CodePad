@@ -17,6 +17,7 @@ function analyzeActive() {
     if (t.type === 'sql') {
       a = sqlAnalyze(text);
       own.push(...a.problems);
+      own.push(...dbCheck(text, a));
       const goDecos = a.goLines.map(g => { const p = m.getPositionAt(g.start); return { range: new monaco.Range(p.lineNumber, 1, p.lineNumber, 1), options: { isWholeLine: true, className: 'go-line' } }; });
       t.goDecoIds = m.deltaDecorations(t.goDecoIds, goDecos);
     } else if (t.type === 'json') {
@@ -179,6 +180,7 @@ function renderStats(t) {
 /* ---------- SQL ---------- */
 const SQL_KIND = { 'Процедура': ['PROC', '--c-sql'], 'Функция': ['FN', '--c-js'], 'Представление': ['VIEW', '--c-css'], 'Таблица': ['TAB', '--c-json'], 'Триггер': ['TRG', '--c-html'], 'Тип': ['TYPE', '--c-md'], 'Синоним': ['SYN', '--c-md'], 'Схема': ['SCH', '--c-md'], 'Индекс': ['IDX', '--c-vba'] };
 function renderSqlOutline(t, a, frag) {
+  dbOutlineSections(t, frag);
   const objs = el('div');
   for (const o of a.objects) {
     const [chip, col] = SQL_KIND[o.kind] || [o.kind.slice(0, 4), '--c-sql'];

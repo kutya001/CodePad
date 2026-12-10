@@ -197,6 +197,7 @@ cmd('sqlMinify', 'SQL: Сжать в одну строку', () => transformSelO
 cmd('sqlUpper', 'SQL: Ключевые слова в ВЕРХНИЙ регистр', () => transformSelOrAll(t => sqlChangeCase(t, true), 'sql-upper'), { needsTab: true });
 cmd('sqlLower', 'SQL: Ключевые слова в нижний регистр', () => transformSelOrAll(t => sqlChangeCase(t, false), 'sql-lower'), { needsTab: true });
 cmd('sqlCheck', 'SQL: Проверить', () => showCheckResult(), { needsTab: true });
+cmd('dbSchema', 'SQL: Схема базы данных…', () => dbDialog());
 cmd('sqlFromVba', 'SQL: Извлечь SQL из VBA-кода', () => {
   transformSelOrAll(t => { const r = vbaToSql(t); if (r == null) { toast('В тексте не найдено строк VBA вида "…"', 'warn'); return null; } return r; }, 'vba2sql');
 }, { needsTab: true });
@@ -471,7 +472,8 @@ const TOOLBARS = {
       ]
     },
     { sep: true },
-    { cmd: 'sqlCheck', icon: 'shield', label: 'Проверить', title: 'Проверить скобки, кавычки, BEGIN/END' },
+    { cmd: 'sqlCheck', icon: 'shield', label: 'Проверить', title: 'Проверить скобки, кавычки, BEGIN/END и имена таблиц по схеме базы' },
+    { icon: 'database', label: 'База', show: true, title: 'Схема базы данных: подсказки таблиц и столбцов, проверка имён, помощь ИИ', menuOnly: () => dbMenu() },
   ],
   md: [
     VIEW_SEGMENT(true),

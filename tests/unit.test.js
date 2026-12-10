@@ -165,3 +165,51 @@ test('Пути: относительные ссылки страницы', () =>
   assert.equal(C.isRelUrl('data:x'), false);
   assert.equal(C.isRelUrl('img/a.png'), true);
 });
+
+/* ---------- Схема базы данных ---------- */
+const DB_HEAD = 'db_name\tobj_type\tschema_name\tobject_name\tobject_description\trow_count\tcolumn_name\tcolumn_id\tdata_type\tmax_length\tprecision\tscale\tis_nullable\tis_identity\tpk_ordinal\tfk_ref\tis_output\tdescription';
+const DB_ROWS = [
+  ['Bank', 'U', 'dbo', 'Clients', 'Клиенты банка', '15000', 'Id', '1', 'int', '4', '10', '0', '0', '1', '1', 'NULL', 'NULL', 'NULL'],
+  ['Bank', 'U', 'dbo', 'Clients', 'Клиенты банка', '15000', 'FullName', '2', 'nvarchar', '400', '0', '0', '0', '0', 'NULL', 'NULL', 'NULL', 'ФИО клиента'],
+  ['Bank', 'U', 'dbo', 'Accounts', 'NULL', '1200000', 'Id', '1', 'int', '4', '10', '0', '0', '1', '1', 'NULL', 'NULL', 'NULL'],
+  ['Bank', 'U', 'dbo', 'Accounts', 'NULL', '1200000', 'ClientId', '2', 'int', '4', '10', '0', '0', '0', 'NULL', 'dbo.Clients.Id', 'NULL', 'NULL'],
+  ['Bank', 'U', 'dbo', 'Accounts', 'NULL', '1200000', 'Balance', '3', 'decimal', '9', '18', '2', '1', '0', 'NULL', 'NULL', 'NULL', 'Остаток'],
+  ['Bank', 'P', 'dbo', 'usp_Report', 'NULL', 'NULL', '@From', '1', 'date', '3', '10', '0', 'NULL', 'NULL', 'NULL', 'NULL', '0', 'NULL'],
+];
+function dbLoadTest() {
+  const built = C.dbBuild(C.dbParseText([DB_HEAD, ...DB_ROWS.map(r => r.join('\t'))].join('\r\n')));
+  C.dbState.dbs.clear();
+  C.dbState.dbs.set('Bank', C.dbIndex(built.get('Bank')));
+  C.dbState.active = 'Bank';
+}
+test('Схема БД: разбор результата SSMS (табуляция, NULL, типы)', () => {
+  dbLoadTest();
+  const m = C.dbState.dbs.get('Bank');
+  eq(m.stats, { tables: 2, views: 0, procs: 1, funcs: 0, cols: 5 });
+  const acc = m.objects.find(o => o.n === 'Accounts');
+  eq(acc.cols.map(c => [c.n, c.ty, !!c.nl, c.fk || null]), [['Id', 'int', false, null], ['ClientId', 'int', false, 'dbo.Clients.Id'], ['Balance', 'decimal(18,2)', true, null]]);
+  assert.equal(m.objects.find(o => o.n === 'Clients').cols[1].ty, 'nvarchar(200)');
+  assert.throws(() => C.dbParseText('a,b\n1,2'), /заголовками/);
+});
+test('Схема БД: поиск объектов по имени', () => {
+  dbLoadTest();
+  assert.equal(C.dbResolve('[dbo].[clients]').n, 'Clients');
+  assert.equal(C.dbResolve('Accounts').n, 'Accounts');
+  assert.equal(C.dbResolve('Bank.dbo.Accounts').n, 'Accounts');
+  assert.equal(C.dbResolve('dbo.Nope'), null);
+});
+test('Схема БД: псевдонимы и проверка имён', () => {
+  dbLoadTest();
+  const sql = 'SELECT c.FullName, a.Balance, a.Missing\nFROM dbo.Clients c\nJOIN dbo.Accounts AS a ON a.ClientId = c.Id\n\nSELECT * FROM dbo.Nope n JOIN #t t ON 1=1';
+  eq(C.dbLookupAlias(sql, sql.indexOf('a.Balance'), 'a').map(o => o.n), ['Accounts']);
+  eq(C.dbCheck(sql, C.sqlAnalyze(sql)).map(p => p.message), ['«dbo.Nope» нет в схеме базы Bank — проверьте имя (или обновите схему)', 'Столбца «Missing» нет в таблице dbo.Accounts']);
+});
+test('Схема БД: инструменты для ИИ', () => {
+  dbLoadTest();
+  assert.match(C.dbRunTool('search_schema', { query: 'client balance' }), /dbo\.Accounts — таблица, ~1,2 млн строк \[столбцы: ClientId, Balance\]/);
+  const d = C.dbRunTool('describe_tables', { names: ['dbo.Clients', 'usp_Report'] });
+  assert.match(d, /Id int NOT NULL PK IDENTITY/);
+  assert.match(d, /Ссылаются на неё: dbo\.Accounts\.ClientId/);
+  assert.match(d, /Параметры: @From date/);
+  assert.match(C.dbContextFor('SELECT * FROM dbo.Accounts a', ''), /dbo\.Accounts[\s\S]*dbo\.Clients/);
+});

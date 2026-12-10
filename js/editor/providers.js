@@ -71,7 +71,11 @@ function registerProviders() {
       const range = wordRange(model, pos);
       const line = model.getLineContent(pos.lineNumber).slice(0, pos.column - 1);
       const kc = w => settings.sqlKeywordCase === 'lower' ? w.toLowerCase() : w;
+      // схема базы данных: столбцы после «псевдоним.», таблицы, условия JOIN, процедуры
+      const dbr = dbCompletions(model, pos);
+      if (dbr && dbr.exclusive) return { suggestions: dbr.items };
       const items = [];
+      const merge = () => { if (dbr) { const have = new Set(items.map(i => i.label)); for (const i of dbr.items) if (!have.has(i.label)) items.push(i); } };
       const t = findTabByModel(model);
       const a = t && t.analysis && t.type === 'sql' ? t.analysis : null;
       // после «схема.» — только имена объектов
@@ -80,6 +84,7 @@ function registerProviders() {
         const schema = dot[1].replace(/[[\]]/g, '').toLowerCase();
         const seen = new Set();
         for (const n of sqlNameList(a)) { const p = n.name.split('.'); if (p.length > 1 && p[p.length - 2].toLowerCase() === schema && !seen.has(p[p.length - 1])) { seen.add(p[p.length - 1]); items.push({ label: p[p.length - 1], kind: K.Struct, detail: n.kind, insertText: p[p.length - 1], range }); } }
+        merge();
         return { suggestions: items };
       }
       if (/@\w*$/.test(line)) {
@@ -93,9 +98,11 @@ function registerProviders() {
       for (const n of sqlNameList(a)) items.push({ label: n.name, kind: n.kind === 'таблица' ? K.Struct : K.Module, detail: n.kind + (n.src ? ' · ' + n.src : ''), insertText: n.name, range, sortText: '1' + n.name });
       if (a) for (const x of a.temps) items.push({ label: x.name, kind: K.Struct, detail: 'временная таблица', insertText: x.name, range, sortText: '1' + x.name });
       items.push(...snippetItems(SQL_SNIPPETS, range));
+      merge();
       return { suggestions: items };
     }
   });
+  L.registerHoverProvider('sql', { provideHover: (model, pos) => dbHover(model, pos) });
   L.registerCompletionItemProvider('vba', {
     provideCompletionItems(model, pos) {
       const range = wordRange(model, pos);
@@ -201,6 +208,14 @@ function setupEditorEvents() {
   editor.onDidChangeCursorSelection(() => { updateStatusSoon(); aiContextSoon(); });
   editor.onDidScrollChange(e => { if (e.scrollTopChanged) syncPreviewFromEditor(); });
   editor.onDidChangeModelOptions(() => updateStatusSoon());
+  // со схемой базы: после FROM / JOIN … ON / EXEC подсказки открываются сами
+  editor.onDidChangeModelContent(e => {
+    const t = state.active;
+    if (!t || t.type !== 'sql' || !dbHasAny() || e.isUndoing || e.changes.length !== 1 || e.changes[0].text !== ' ') return;
+    const p = editor.getPosition();
+    const before = editor.getModel().getLineContent(p.lineNumber).slice(0, p.column - 1);
+    if (/\b(FROM|JOIN|EXEC|EXECUTE|UPDATE|INTO)\s$/i.test(before) || /\bJOIN\b.*\bON\s$/i.test(before)) setTimeout(() => editor.trigger('db', 'editor.action.triggerSuggest', {}), 0);
+  });
   const md = $('#mdPreview');
   md.addEventListener('scroll', () => syncEditorFromPreview(), { passive: true });
   md.addEventListener('click', mdOnPreviewClick);
