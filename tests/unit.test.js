@@ -1,0 +1,167 @@
+/* Модульные тесты логики CodePad (без браузера): node --test tests/ */
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { load } = require('./load.js');
+
+const C = load();
+const enc = s => new TextEncoder().encode(s);
+const dec = b => new TextDecoder().decode(b);
+// значения из контекста vm — другого «мира» JS; сравниваем как обычные данные
+const eq = (actual, expected) => assert.deepEqual(JSON.parse(JSON.stringify(actual)), expected);
+
+/* ---------- SQL ---------- */
+test('SQL: форматирование SELECT', () => {
+  const out = C.formatSQL('select a, b from dbo.t where x = 1 and y = 2', { keywordCase: 'upper', indent: '4', commas: 'trailing', logical: 'before' });
+  assert.equal(out, 'SELECT\n    a,\n    b\nFROM\n    dbo.t\nWHERE\n    x = 1\n    AND y = 2');
+});
+test('SQL: процедура с BEGIN…END и GO', () => {
+  const src = 'create procedure dbo.p @a int as begin set nocount on; select x from t where id = @a; end\nGO\nselect 1';
+  const out = C.formatSQL(src, { keywordCase: 'upper', indent: '4', commas: 'trailing', logical: 'before' });
+  assert.match(out, /^CREATE PROCEDURE dbo\.p\n {4}@a INT\nAS\nBEGIN\n {4}SET NOCOUNT ON;\n {4}SELECT/);
+  assert.match(out, /\nEND\nGO\n/);
+});
+test('SQL: сжатие убирает комментарии', () => {
+  assert.equal(C.sqlMinify('SELECT a -- комментарий\n,  b\nFROM t /* x */ WHERE 1=1'), 'SELECT a, b FROM t WHERE 1=1');
+});
+test('SQL: регистр ключевых слов не трогает имена', () => {
+  assert.equal(C.sqlChangeCase('select Name from t where id in (select 1)', true), 'SELECT Name FROM t WHERE id IN (SELECT 1)');
+});
+test('SQL: копировать как строку VBA и обратно', () => {
+  const vba = C.sqlToCode("SELECT *\nFROM t\nWHERE n = 'a'", 'vba');
+  assert.match(vba, /sql = sql & "SELECT \*" & vbCrLf/);
+  assert.equal(C.vbaToSql('sql = "SELECT * " & _\n      "FROM t "\nsql = sql & "WHERE a = 1"'), 'SELECT * FROM t WHERE a = 1');
+});
+test('SQL: анализ объектов, таблиц, CTE, временных таблиц', () => {
+  const a = C.sqlAnalyze('CREATE PROCEDURE dbo.p AS BEGIN SELECT * FROM dbo.A a JOIN dbo.B b ON 1=1 END\nGO\nWITH c AS (SELECT 1 x) SELECT * FROM c; SELECT * FROM #t');
+  eq(a.objects.map(o => o.kind + ':' + o.name), ['Процедура:dbo.p']);
+  eq(a.tables.map(t => t.name), ['dbo.A', 'dbo.B']);
+  eq(a.ctes.map(c => c.name), ['c']);
+  eq(a.temps.map(t => [t.name, t.defined]), [['#t', false]]);
+  assert.equal(a.batches.length, 2);
+  assert.equal(a.problems.length, 0);
+});
+test('SQL: незакрытые скобки и BEGIN', () => {
+  const msgs = C.sqlAnalyze('SELECT (1 FROM t; BEGIN SELECT 1').problems.map(p => p.message);
+  eq(msgs, ['Скобка «(» не закрыта', 'BEGIN без END']);
+});
+
+/* ---------- JSON ---------- */
+test('JSON: печать с отступом и в строку', () => {
+  const r = C.parseJSON('{"a": [1, 2, {"b": null}], "c": "x"}');
+  assert.equal(C.printJSON(r.ast, null), '{"a":[1,2,{"b":null}],"c":"x"}');
+  assert.equal(C.printJSON(r.ast, '2'), '{\n  "a": [\n    1,\n    2,\n    {\n      "b": null\n    }\n  ],\n  "c": "x"\n}');
+});
+test('JSON: сортировка ключей', () => {
+  assert.equal(C.printJSON(C.parseJSON('{"b":1,"a":{"d":1,"c":2}}').ast, '2', true), '{\n  "a": {\n    "c": 2,\n    "d": 1\n  },\n  "b": 1\n}');
+});
+test('JSON: понятные ошибки с позицией', () => {
+  eq(C.parseJSON('{"a": 1,}').error, { message: 'Лишняя запятая перед «}»', offset: 7, length: 1 });
+  assert.equal(C.parseJSON('{"a": 01}').error.message, 'Числа в JSON не могут начинаться с нуля');
+  assert.ok(C.parseJSON('').empty);
+});
+test('JSON: исправление комментариев, кавычек, запятых', () => {
+  const fixed = C.jsonRepair("{\n // c\n 'a': 1, b: [1,2,],\n}");
+  eq(JSON.parse(fixed), { a: 1, b: [1, 2] });
+});
+test('JSON: путь по курсору и табличный вид', () => {
+  const text = '{"list": [{"x": 1}, {"x": 2, "y": "q"}]}';
+  const r = C.parseJSON(text);
+  assert.equal(C.jsonPathString(C.jsonPathAt(r.ast, 15).segs), '$.list[0].x');
+  const t = C.jsonTableData(C.jsonFindTable(r.ast), text);
+  eq(t.cols, ['x', 'y']);
+  assert.equal(t.total, 2);
+  assert.equal(t.rows[1].y, 'q');
+});
+
+/* ---------- VBA ---------- */
+test('VBA: процедуры, незакрытые блоки, Option Explicit', () => {
+  const v = C.vbaAnalyze('Attribute VB_Name = "M"\nSub A()\nIf x Then\nEnd Sub\nFunction F() As Long\nEnd Function\n', 'bas');
+  eq(v.procs.map(p => p.kind + ':' + p.name + ':' + p.line), ['Sub:A:1', 'Function:F:4']);
+  assert.equal(v.moduleName, 'M');
+  assert.equal(v.hasOptionExplicit, false);
+  assert.ok(v.problems.some(p => p.message.includes('If') && p.severity === 'error'));
+  assert.ok(v.problems.some(p => p.code === 'option-explicit'));
+});
+test('VBA: выравнивание отступов', () => {
+  const out = C.vbaIndent('Sub A()\nDim i As Long\nFor i = 1 To 3\nIf i = 2 Then\nx = 1\nElse\nx = 2\nEnd If\nNext\nEnd Sub', 'bas', 4, false);
+  assert.equal(out, 'Sub A()\n    Dim i As Long\n    For i = 1 To 3\n        If i = 2 Then\n            x = 1\n        Else\n            x = 2\n        End If\n    Next\nEnd Sub');
+});
+test('VBA: место для Option Explicit — после атрибутов', () => {
+  eq({ ...C.vbaAddOptionExplicit('Attribute VB_Name = "M"\nSub A()\nEnd Sub') }, { line: 1, text: 'Option Explicit' });
+});
+
+/* ---------- Markdown ---------- */
+test('Markdown: заголовки (вкл. Setext), без блоков кода', () => {
+  const h = C.mdHeadings('# Заголовок\ntext\n## Раз два\n```\n# не заголовок\n```\nПод\n---\n');
+  eq(h.map(x => [x.level, x.text, x.line, x.slug]), [[1, 'Заголовок', 1, 'заголовок'], [2, 'Раз два', 3, 'раз-два'], [2, 'Под', 7, 'под']]);
+});
+test('Markdown: выравнивание таблицы, оглавление', () => {
+  eq([...C.mdFormatTable(['|a|bb|', '|-|-|', '|ccc|d|'])], ['| a   | bb  |', '| --- | --- |', '| ccc | d   |']);
+  assert.equal(C.mdTocText('# A\n## B\n### C'), '<!-- TOC -->\n- [A](#a)\n  - [B](#b)\n    - [C](#c)\n<!-- /TOC -->');
+});
+
+/* ---------- Кодировки ---------- */
+test('Кодировки: Windows-1251, BOM, UTF-16', () => {
+  const b1251 = Uint8Array.from([0xCF, 0xF0, 0xE8, 0xE2, 0xE5, 0xF2, 0x0D, 0x0A]);
+  assert.equal(C.detectEncoding(b1251, 'bas'), 'windows-1251');
+  assert.equal(C.decodeBytes(b1251, 'windows-1251'), 'Привет\r\n');
+  assert.equal(C.detectEncoding(enc('Привет'), 'sql'), 'utf-8');
+  assert.equal(C.detectEncoding(Uint8Array.from([0xEF, 0xBB, 0xBF, 0x41]), 'txt'), 'utf-8-bom');
+  assert.equal(C.detectEncoding(Uint8Array.from([0xFF, 0xFE, 0x41, 0]), 'txt'), 'utf-16le');
+  eq([...C.encodeText('Привет', 'windows-1251').bytes], [207, 240, 232, 226, 229, 242]);
+  eq([...C.encodeText('A', 'utf-8-bom').bytes], [239, 187, 191, 65]);
+  eq([...C.unencodableChars('Привет €😀', 'windows-1251')], ['😀']);
+  assert.equal(C.detectEol('a\r\nb'), 'CRLF');
+  assert.equal(C.detectEol('a\nb'), 'LF');
+});
+
+/* ---------- ZIP ---------- */
+test('ZIP: упаковка и распаковка с кириллицей и пустой папкой', async () => {
+  const html = '<h1>Привет</h1>'.repeat(50);
+  const blob = await C.ZIP.pack([{ path: 'index.html', data: enc(html) }, { path: 'css/стиль.css', data: enc('body{}') }, { path: 'img/' }]);
+  const out = await C.ZIP.unpack(new Uint8Array(await blob.arrayBuffer()));
+  eq(out.map(e => [e.path, !!e.dir]), [['index.html', false], ['css/стиль.css', false], ['img', true]]);
+  assert.equal(dec(out[0].data), html);
+  assert.ok(blob.size < html.length, 'данные сжаты');
+});
+test('ZIP: общая корневая папка и CRC32', () => {
+  const s = C.ZIP.stripCommonRoot([{ path: 'site/a.txt', data: new Uint8Array(1) }, { path: 'site/b/c.txt', data: new Uint8Array(1) }]);
+  assert.equal(s.root, 'site');
+  eq(s.entries.map(e => e.path), ['a.txt', 'b/c.txt']);
+  assert.equal(C.ZIP.crc32(enc('123456789')).toString(16), 'cbf43926');
+});
+
+/* ---------- Веб ---------- */
+test('HTML: структура и проверки', () => {
+  const h = C.htmlAnalyze('<html><head><title>T</title></head><body><h1>A</h1><img src="x.png"><div id="a"></div><div id="a"></div></body></html>');
+  assert.equal(h.title, 'T');
+  eq(h.headings.map(x => x.text), ['A']);
+  eq(h.resources.map(r => r.url), ['x.png']);
+  const msgs = h.problems.map(p => p.message).join('\n');
+  for (const s of ['alt', 'id="a"', 'DOCTYPE', 'lang', 'charset', 'viewport']) assert.ok(msgs.includes(s), s);
+});
+test('HTML: незакрытый тег', () => {
+  const h = C.htmlAnalyze('<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="x"><title>x</title></head><body><section><div></section></body></html>');
+  assert.ok(h.problems.some(p => /div/.test(p.message)), h.problems.map(p => p.message).join('; '));
+});
+test('CSS: правила, переменные, ресурсы, скобки, сжатие', () => {
+  const c = C.cssAnalyze(':root{--x:1}\n.a{color:red}\n@media (max-width:600px){.b{x:1}}\n.c{background:url(img/a.png)}\n.d{');
+  eq(c.rules.map(r => r.text + '@' + r.depth), [':root@0', '.a@0', '@media (max-width:600px)@0', '.b@1', '.c@0', '.d@0']);
+  eq(c.vars.map(v => v.name), ['--x']);
+  eq(c.resources.map(r => r.url), ['img/a.png']);
+  eq(c.problems.map(p => p.message), ['Блок «{» не закрыт']);
+  assert.equal(C.cssMinify('a {  color : red ; }\n/* c */\nb { x: 1; }'), 'a{color:red}b{x:1}');
+});
+test('JS: функции, классы, события; комментарии пропускаются', () => {
+  const o = C.jsOutline('function a(){}\nclass B{}\nconst c = () => 1;\nel.addEventListener("click", f)\n// function no(){}');
+  eq(o.map(x => x.kind + ':' + x.name), ['function:a', 'class:B', 'function:c', 'event:click']);
+});
+test('Пути: относительные ссылки страницы', () => {
+  assert.equal(C.resolveUrl('pages/about.html', '../css/s.css?v=1#x'), 'css/s.css');
+  assert.equal(C.resolveUrl('index.html', 'img/a%20b.png'), 'img/a b.png');
+  assert.equal(C.isRelUrl('https://x'), false);
+  assert.equal(C.isRelUrl('#top'), false);
+  assert.equal(C.isRelUrl('data:x'), false);
+  assert.equal(C.isRelUrl('img/a.png'), true);
+});

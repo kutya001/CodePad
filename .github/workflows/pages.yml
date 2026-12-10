@@ -1,0 +1,51 @@
+name: Тесты и публикация на GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - name: Зависимости для тестов
+        run: npm install --no-audit --no-fund
+      - name: Модульные тесты
+        run: npm test
+      - name: Однофайловая сборка dist/CodePad.html
+        run: python3 tools/build.py
+      - name: Подготовка сайта
+        run: |
+          mkdir -p _site
+          cp -r index.html css js _site/
+          cp dist/CodePad.html _site/CodePad.html
+          touch _site/.nojekyll
+      - uses: actions/configure-pages@v5
+        if: github.event_name != 'pull_request'
+      - uses: actions/upload-pages-artifact@v5
+        if: github.event_name != 'pull_request'
+        with:
+          path: _site
+
+  deploy:
+    if: github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

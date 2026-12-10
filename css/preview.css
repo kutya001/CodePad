@@ -1,0 +1,81 @@
+/* ============================================================
+   Просмотр: Markdown, веб-страница с консолью, сравнение файлов
+   ============================================================ */
+
+/* ---------- Markdown ---------- */
+#mdPreview { flex: 1 1 0; min-width: 0; overflow: auto; position: relative; background: var(--editor-bg); }
+.md-body { max-width: 900px; margin: 0 auto; padding: 24px 36px 60px; font: 15px/1.65 var(--font-ui); color: var(--text); word-wrap: break-word; }
+.md-body > .md-blk:first-child > :first-child { margin-top: 0; }
+.md-body h1, .md-body h2, .md-body h3, .md-body h4, .md-body h5, .md-body h6 { margin: 1.4em 0 .6em; line-height: 1.25; font-weight: 700; }
+.md-body h1 { font-size: 2em; padding-bottom: .3em; border-bottom: 1px solid var(--md-border); }
+.md-body h2 { font-size: 1.5em; padding-bottom: .3em; border-bottom: 1px solid var(--md-border); }
+.md-body h3 { font-size: 1.25em; } .md-body h4 { font-size: 1.05em; }
+.md-body p, .md-body ul, .md-body ol, .md-body blockquote, .md-body table, .md-body pre { margin: 0 0 1em; }
+.md-body a { color: var(--md-link); text-decoration: none; }
+.md-body a:hover { text-decoration: underline; }
+.md-body code { font: .88em var(--font-mono); background: var(--md-code-bg); padding: .15em .4em; border-radius: 5px; }
+.md-body pre { background: var(--md-code-bg); border: 1px solid var(--md-border); border-radius: 8px; padding: 14px 16px; overflow: auto; line-height: 1.5; }
+.md-body pre code { background: none; padding: 0; font-size: 13px; }
+.md-body pre code.hljs { background: none; padding: 0; }
+.md-body blockquote { padding: .2em 1em; color: var(--md-quote); border-left: 4px solid var(--md-border); }
+.md-body table { border-collapse: collapse; display: block; overflow: auto; max-width: 100%; }
+.md-body th, .md-body td { padding: 6px 13px; border: 1px solid var(--md-border); }
+.md-body th { background: var(--md-code-bg); font-weight: 700; }
+.md-body tr:nth-child(2n) td { background: color-mix(in srgb, var(--md-code-bg) 50%, transparent); }
+.md-body img { max-width: 100%; border-radius: 4px; }
+.md-body img.broken { display: inline-block; padding: 6px 10px; border: 1px dashed var(--err); color: var(--err); font-size: 12px; }
+.md-body hr { border: 0; border-top: 2px solid var(--md-border); margin: 2em 0; }
+.md-body ul, .md-body ol { padding-left: 2em; }
+.md-body li + li { margin-top: .25em; }
+.md-body li > input[type=checkbox] { margin: 0 .4em 0 -1.4em; vertical-align: middle; accent-color: var(--c-md); cursor: pointer; }
+.md-body li:has(> input[type=checkbox]) { list-style: none; }
+.md-body .mermaid { display: flex; justify-content: center; margin: 0 0 1em; }
+.md-body .md-error { color: var(--err); font-size: 12.5px; }
+
+/* ---------- Веб-просмотр ---------- */
+#webPreview { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; background: var(--panel2); }
+.wp-bar { height: 34px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 6px 0 10px; border-bottom: 1px solid var(--border); background: var(--chrome); font-size: 12px; }
+.wp-page { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--text2); font-family: var(--font-mono); }
+.wp-page span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wp-page .ic { width: 14px; height: 14px; color: var(--c-html); flex: none; }
+.wp-devs { display: inline-flex; gap: 1px; padding: 2px; border-radius: 6px; background: var(--panel2); border: 1px solid var(--border); }
+.wp-dev { width: 26px; height: 22px; display: grid; place-items: center; border: 0; border-radius: 4px; background: none; color: var(--muted); cursor: pointer; }
+.wp-dev .ic { width: 14px; height: 14px; }
+.wp-dev:hover { color: var(--text); background: var(--hover); }
+.wp-dev.on { background: var(--accent-soft); color: var(--accent); }
+.wp-con-btn { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 8px; border-radius: 5px; border: 1px solid transparent; background: none; color: var(--text2); cursor: pointer; font-size: 12px; }
+.wp-con-btn:hover { background: var(--hover); }
+.wp-con-btn.on { background: var(--accent-soft); color: var(--accent); }
+.wp-con-btn .ic { width: 14px; height: 14px; }
+.wp-con-btn .cp-count { height: 16px; min-width: 16px; font-size: 10px; }
+.wp-stage { flex: 1 1 auto; min-height: 0; overflow: auto; display: flex; justify-content: center; position: relative; }
+.wp-stage.framed { padding: 14px; background: repeating-linear-gradient(45deg, transparent 0 10px, color-mix(in srgb, var(--muted) 6%, transparent) 10px 20px); }
+#wpFrame { width: 100%; height: 100%; border: 0; background: #fff; display: block; flex: none; }
+.wp-stage.framed #wpFrame { border-radius: 10px; box-shadow: var(--shadow-sm); border: 1px solid var(--border2); }
+.wp-empty { position: absolute; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; color: var(--muted); line-height: 1.6; background: var(--panel2); }
+.wp-empty b { color: var(--text); }
+.wp-split { height: 4px; flex: none; cursor: row-resize; background: var(--border); }
+.wp-split:hover, .wp-split.dragging { background: var(--accent); }
+.wp-console { height: var(--con-h, 180px); flex: none; display: flex; flex-direction: column; background: var(--editor-bg); min-height: 60px; }
+.wpc-bar { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 6px 0 10px; border-bottom: 1px solid var(--border); font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); flex: none; }
+.wpc-list { flex: 1 1 auto; overflow: auto; font: 12px/1.45 var(--font-mono); padding: 2px 0; }
+.wpc-row { display: flex; gap: 8px; padding: 3px 10px; border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent); white-space: pre-wrap; word-break: break-word; color: var(--text); }
+.wpc-row .wpc-ic { flex: none; width: 14px; color: var(--muted); }
+.wpc-row.warn { background: color-mix(in srgb, var(--warn) 10%, transparent); color: var(--warn); }
+.wpc-row.error { background: color-mix(in srgb, var(--err) 10%, transparent); color: var(--err); }
+.wpc-row.info .wpc-ic, .wpc-row.sys { color: var(--info); }
+.wpc-row.result { color: var(--text2); }
+.wpc-row.cmd { color: var(--muted); }
+.wpc-input { flex: none; height: 28px; border: 0; border-top: 1px solid var(--border); background: var(--input-bg); color: var(--text); font: 12px var(--font-mono); padding: 0 10px; outline: none; }
+
+/* ---------- Сравнение файлов ---------- */
+#diffView { position: absolute; inset: 0; z-index: 20; display: flex; flex-direction: column; background: var(--editor-bg); visibility: visible !important; }
+.diff-bar { display: flex; align-items: center; gap: 8px; padding: 6px 10px; border-bottom: 1px solid var(--border); background: var(--chrome); flex-wrap: wrap; }
+.diff-bar.proposal { background: color-mix(in srgb, var(--c-ai) 10%, var(--chrome)); }
+.diff-side { font-weight: 600; max-width: 30%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.diff-arrow { color: var(--muted); }
+.diff-count { margin-left: 8px; font-size: 12px; padding: 2px 8px; border-radius: 10px; background: var(--panel2); color: var(--text2); }
+.diff-count.has { color: var(--warn); } .diff-count.same { color: var(--ok); }
+.diff-note { font-size: 12px; color: var(--muted); }
+#diffHost { flex: 1 1 auto; min-height: 0; }
+#diffHost .monaco-editor .focused, #diffHost .monaco-diff-editor.focused { outline: none !important; }

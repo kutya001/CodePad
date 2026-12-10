@@ -1,0 +1,15 @@
+{
+  "name": "codepad",
+  "version": "2.0.0",
+  "private": true,
+  "description": "CodePad — редактор SQL, VBA, JSON, Markdown, HTML/CSS/JS в браузере: проекты, ZIP, просмотр страниц и ИИ-помощник",
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test tests/unit.test.js",
+    "build": "python3 tools/build.py",
+    "start": "python3 -m http.server 8080"
+  },
+  "devDependencies": {
+    "sql-formatter": "15.4.5"
+  }
+}

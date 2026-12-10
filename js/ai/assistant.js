@@ -1,0 +1,677 @@
+/* ============================================================
+   ИИ-помощник: панель чата, контекст из редактора, быстрые действия,
+   применение ответа к файлам, «Изменить с ИИ» (через сравнение), настройки
+   ============================================================ */
+const AI_SYSTEM = `Ты — ИИ-помощник, встроенный в редактор кода CodePad. Пользователь — аналитик данных и разработчик: пишет на T-SQL (MS SQL Server), Excel VBA, HTML/CSS/JavaScript, Markdown и JSON.
+Правила:
+- Отвечай по-русски, по делу и без лишней воды.
+- SQL — диалект T-SQL (MS SQL Server). VBA — Excel VBA. Комментарии в коде пиши по-русски.
+- Код всегда оформляй в блоках \`\`\` с указанием языка.
+- Когда создаёшь или меняешь файл проекта, выводи файл ЦЕЛИКОМ в отдельном блоке и укажи путь после языка, например: \`\`\`html file=index.html
+- Пути — относительно корня проекта, через «/». Не сокращай содержимое файла комментариями вроде «остальной код без изменений»: редактор заменит файл ровно тем, что ты напишешь.
+- Если правка маленькая, можно показать только фрагмент без file= и объяснить, куда его вставить.
+- Для сайтов подключай стили и скрипты отдельными файлами по относительным путям (css/style.css, js/app.js) — так работает просмотр в редакторе.`;
+
+const AI_EDIT_SYSTEM = `Ты редактируешь фрагмент кода прямо в редакторе.
+Верни ТОЛЬКО новый вариант фрагмента целиком — один блок \`\`\` без пояснений до и после.
+Сохраняй отступы, стиль и язык исходного кода. SQL — T-SQL (MS SQL Server), VBA — Excel VBA. Комментарии — по-русски.`;
+
+const AI_QUICK = {
+  common: [['Объясни код', 'Объясни, что делает этот код — кратко и по шагам.'], ['Найди ошибки', 'Найди ошибки и слабые места в этом коде и предложи исправления.'], ['Добавь комментарии', 'Добавь понятные комментарии к коду. Верни файл целиком.'], ['Улучши', 'Улучши читаемость и качество этого кода, не меняя поведение. Верни файл целиком.']],
+  sql: [['Оптимизируй запрос', 'Оптимизируй этот запрос для MS SQL Server: индексы, условия, лишние подзапросы. Объясни, что изменил.'], ['Объясни запрос', 'Объясни запрос по шагам: какие таблицы, соединения, фильтры и что получится в результате.'], ['Найди ошибки', 'Проверь этот T-SQL на ошибки и опасные места (NULL, деление на ноль, дубли при JOIN).'], ['Перепиши через CTE', 'Перепиши запрос через CTE, чтобы его было легче читать.']],
+  vba: [['Обработка ошибок', 'Добавь в процедуры обработку ошибок (On Error GoTo) и корректное восстановление настроек Application. Верни модуль целиком.'], ['Ускорь макрос', 'Ускорь макрос: массивы вместо ячеек, ScreenUpdating, Calculation. Верни модуль целиком.'], ['Найди ошибки', 'Найди ошибки в этом VBA-коде и предложи исправления.'], ['Объясни макрос', 'Объясни, что делает этот макрос, по шагам.']],
+  html: [['Сделай адаптивным', 'Сделай страницу адаптивной для телефона и планшета. Верни изменённые файлы целиком.'], ['Улучши дизайн', 'Сделай дизайн страницы современнее и аккуратнее. Верни изменённые файлы целиком.'], ['Проверь доступность', 'Проверь страницу на доступность и SEO: alt, заголовки, контраст, семантика. Предложи исправления.'], ['Добавь раздел…', 'Добавь на страницу раздел: ', true]],
+  css: [['Сделай адаптивным', 'Добавь адаптивность (медиа-запросы) к этим стилям. Верни файл целиком.'], ['Тёмная тема', 'Добавь тёмную тему через prefers-color-scheme и CSS-переменные. Верни файл целиком.'], ['Упрости стили', 'Упрости и упорядочь эти стили, убери дублирование. Верни файл целиком.']],
+  js: [['Найди ошибки', 'Найди ошибки в этом JavaScript и предложи исправления.'], ['Современный синтаксис', 'Перепиши на современный JavaScript (const/let, стрелочные функции, async/await). Верни файл целиком.'], ['Обработка ошибок', 'Добавь обработку ошибок и проверки входных данных. Верни файл целиком.']],
+  json: [['Опиши структуру', 'Опиши структуру этого JSON: поля, типы, вложенность.'], ['JSON Schema', 'Сгенерируй JSON Schema для этих данных.'], ['В SQL INSERT', 'Преобразуй этот JSON в T-SQL: CREATE TABLE и INSERT для данных.']],
+  md: [['Исправь текст', 'Исправь орфографию, пунктуацию и стиль текста, сохрани разметку Markdown. Верни файл целиком.'], ['Сократи', 'Сократи текст, сохранив смысл и структуру.'], ['Структура', 'Улучши структуру документа: заголовки, списки, таблицы.']],
+};
+const AI_EXAMPLES = [
+  'Создай сайт-визитку для кофейни: index.html, css/style.css и js/app.js',
+  'Напиши T-SQL процедуру отчёта по продажам за период с параметрами @DateFrom и @DateTo',
+  'Напиши макрос VBA, который собирает данные со всех листов книги на один лист',
+  'Объясни, что делает открытый файл',
+];
+
+const ai = { messages: [], busy: false, ctrl: null, chatKey: null, built: false, ctx: null, sending: null };
+
+/* ---------- Сохранение чата (по проекту) ---------- */
+function aiChatKey() { return 'aichat:' + (state.project ? state.project.id : 'global'); }
+async function aiLoadChat() {
+  ai.chatKey = aiChatKey();
+  const d = await IDB.get(ai.chatKey);
+  ai.messages = ((d && d.messages) || []).filter(m => !m.pending);
+  aiRenderMessages();
+}
+const aiSaveChat = debounce(() => { if (ai.chatKey) IDB.set(ai.chatKey, { messages: ai.messages.filter(m => !m.pending).slice(-100).map(m => { const c = Object.assign({}, m); delete c._el; delete c._blocks; return c; }), updated: Date.now() }); }, 400);
+function aiOnProjectChange() {
+  if (!ai.built) return;
+  if (ai.busy) aiStop();
+  aiLoadChat(); aiRenderContext();
+}
+
+/* ---------- Панель ---------- */
+function aiBuildPanel() {
+  const pane = $('#paneAi');
+  pane.innerHTML = '';
+  const top = el('div', { class: 'ai-top' },
+    el('button', { class: 'ai-model', id: 'aiModelBtn', type: 'button', title: 'Провайдер и модель — нажмите, чтобы изменить', onclick: () => aiSettingsDialog() }),
+    el('div', { class: 'flex1' }),
+    el('button', { class: 'icon-btn', type: 'button', title: 'Новый чат', html: icon('plus'), onclick: () => aiNewChat() }),
+    el('button', { class: 'icon-btn', type: 'button', title: 'Настройки ИИ', html: icon('key'), onclick: () => aiSettingsDialog() }));
+  const msgs = el('div', { class: 'ai-msgs', id: 'aiMsgs' });
+  const input = el('textarea', { class: 'ai-input', id: 'aiInput', rows: '1', placeholder: 'Спросите или опишите задачу…', spellcheck: 'true' });
+  const send = el('button', { class: 'ai-send', id: 'aiSend', type: 'button', title: 'Отправить (Enter)', html: icon('send') });
+  const composer = el('div', { class: 'ai-composer' },
+    el('div', { class: 'ai-ctx', id: 'aiCtx' }),
+    el('div', { class: 'ai-quick', id: 'aiQuick' }),
+    el('div', { class: 'ai-input-wrap' }, input, send),
+    el('div', { class: 'ai-hint', text: 'Enter — отправить · Shift+Enter — новая строка · Ctrl+I — изменить выделенный код с ИИ' }));
+  pane.append(el('div', { class: 'ai' }, top, msgs, composer));
+  const grow = () => { input.style.height = 'auto'; input.style.height = Math.min(200, input.scrollHeight) + 'px'; };
+  input.addEventListener('input', grow);
+  input.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); aiSend(); }
+    else if (e.key === 'Escape' && ai.busy) { e.preventDefault(); aiStop(); }
+  });
+  send.addEventListener('click', () => ai.busy ? aiStop() : aiSend());
+  msgs.addEventListener('click', aiOnMessagesClick);
+  ai.built = true;
+  ai.ctx = Object.assign({ file: true, selection: true, tabs: false, tree: true }, aiConfig().ctx);
+  aiRenderTop(); aiRenderContext();
+  aiLoadChat();
+}
+function aiRenderTop() {
+  const b = $('#aiModelBtn');
+  if (b) {
+    const c = aiCurrent();
+    b.innerHTML = icon('sparkles');
+    if (aiReady()) b.append(el('span', null, c.def.short + ' ', el('small', { text: c.model })));
+    else b.append(el('span', { text: 'Подключить ИИ…' }));
+  }
+  const pill = $('#mbAi');
+  if (pill) {
+    pill.classList.toggle('off', !aiReady());
+    pill.title = aiReady() ? 'ИИ-помощник: ' + aiCurrent().def.short + ' · ' + aiCurrent().model + ' (Ctrl+L)' : 'Подключить ИИ-помощника';
+  }
+  const sb = $('#sbAi');
+  if (sb) { sb.innerHTML = icon('sparkles'); sb.append(document.createTextNode(aiReady() ? aiCurrent().def.short : 'ИИ выключен')); sb.classList.toggle('sb-ai', aiReady()); }
+}
+function aiRenderSend() {
+  const b = $('#aiSend');
+  if (!b) return;
+  b.classList.toggle('stop', ai.busy);
+  b.innerHTML = icon(ai.busy ? 'stop' : 'send');
+  b.title = ai.busy ? 'Остановить (Esc)' : 'Отправить (Enter)';
+}
+
+/* ---------- Контекст ---------- */
+const tokEst = n => n < 1000 ? n + '' : (n / 1000).toFixed(n < 10000 ? 1 : 0).replace('.', ',') + ' тыс.';
+async function aiBuildContext() {
+  const parts = [], labels = [];
+  const t = state.active;
+  if (t && ai.ctx.file) {
+    let content = t.model.getValue();
+    const cut = content.length > 150000;
+    if (cut) content = content.slice(0, 150000);
+    parts.push(`Текущий файл: ${t.path || t.name} (${TYPES[t.type] ? (t.type === 'text' ? (MONACO_LABEL[t.lang] || 'текст') : TYPES[t.type].label) : t.lang})${cut ? ' — показаны первые 150 000 символов' : ''}\n\`\`\`${fenceLang(t.type, t.lang)}\n${content}\n\`\`\``);
+    labels.push(t.name);
+  }
+  if (t && ai.ctx.selection && editor.getModel() === t.model) {
+    const s = editor.getSelection();
+    if (s && !s.isEmpty()) {
+      const txt = t.model.getValueInRange(s);
+      parts.push(`Пользователь выделил фрагмент (строки ${s.startLineNumber}–${s.endLineNumber}):\n\`\`\`${fenceLang(t.type, t.lang)}\n${txt}\n\`\`\``);
+      labels.push(`выделение ${s.startLineNumber}–${s.endLineNumber}`);
+    }
+  }
+  if (ai.ctx.tabs) {
+    const others = state.tabs.filter(x => x !== t).slice(0, 8);
+    for (const o of others) {
+      let c = o.model.getValue(); if (c.length > 40000) c = c.slice(0, 40000) + '\n…';
+      parts.push(`Открытый файл: ${o.path || o.name}\n\`\`\`${fenceLang(o.type, o.lang)}\n${c}\n\`\`\``);
+    }
+    if (others.length) labels.push(`вкладки: ${others.length}`);
+  }
+  if (ai.ctx.tree && state.project) {
+    const idx = await getFileIndex();
+    if (idx.length) {
+      parts.push(`Проект «${state.project.name}» (${state.project.kind === 'browser' ? 'хранится в браузере' : 'папка на диске'}), файлы:\n` + idx.slice(0, 400).map(f => '- ' + f.path).join('\n') + (idx.length > 400 ? `\n… и ещё ${idx.length - 400}` : ''));
+      labels.push('структура проекта');
+    }
+  }
+  const text = parts.join('\n\n');
+  return { text, labels, tokens: Math.round(text.length / 3.5) };
+}
+function aiCtxChip(key, label, title) {
+  const b = el('button', { class: 'chip' + (ai.ctx[key] ? ' on' : ''), type: 'button', title, text: label });
+  b.addEventListener('click', () => { ai.ctx[key] = !ai.ctx[key]; const cfg = aiConfig(); cfg.ctx = ai.ctx; aiSaveConfig(cfg); aiRenderContext(); });
+  return b;
+}
+async function aiRenderContext() {
+  if (!ai.built) return;
+  const box = $('#aiCtx'), quick = $('#aiQuick');
+  const t = state.active;
+  const sel = t && editor && editor.getModel() === t.model ? editor.getSelection() : null;
+  box.innerHTML = '';
+  if (t) box.append(aiCtxChip('file', '📄 ' + t.name, 'Отправлять текущий файл целиком'));
+  if (sel && !sel.isEmpty()) box.append(aiCtxChip('selection', `✂ строки ${sel.startLineNumber}–${sel.endLineNumber}`, 'Отметить выделенный фрагмент'));
+  if (state.tabs.length > 1) box.append(aiCtxChip('tabs', `🗂 вкладки (${state.tabs.length - 1})`, 'Отправлять остальные открытые файлы'));
+  if (state.project) box.append(aiCtxChip('tree', '🌳 структура', 'Отправлять список файлов проекта'));
+  const size = el('span', { class: 'ai-ctx-size', text: '' });
+  box.append(size);
+  const c = await aiBuildContext();
+  size.textContent = c.tokens ? '≈ ' + tokEst(c.tokens) + ' ток.' : '';
+  size.title = 'Примерный размер контекста, который уйдёт вместе с вопросом';
+  quick.innerHTML = '';
+  const list = t ? (AI_QUICK[t.type] || AI_QUICK.common) : [];
+  for (const [label, prompt, fill] of list) {
+    quick.append(el('button', {
+      class: 'chip', type: 'button', text: label, title: prompt, onclick: () => {
+        if (fill) { const i = $('#aiInput'); i.value = prompt; i.focus(); i.setSelectionRange(prompt.length, prompt.length); i.dispatchEvent(new Event('input')); }
+        else aiSend(prompt);
+      }
+    }));
+  }
+}
+const aiContextSoon = debounce(() => aiRenderContext(), 400);
+
+/* ---------- Отправка ---------- */
+function aiSystemPrompt() {
+  let s = AI_SYSTEM;
+  const extra = (aiConfig().extra || '').trim();
+  if (extra) s += '\n\nДополнительные указания пользователя:\n' + extra;
+  return s;
+}
+function aiHistory(upto) {
+  const src = ai.messages.slice(0, upto);
+  const lastUser = src.map(m => m.role).lastIndexOf('user');
+  const out = [];
+  src.forEach((m, i) => {
+    if (m.role === 'user') {
+      const content = i === lastUser && m.ctx ? m.ctx + '\n\n---\n' + m.text : m.text;
+      out.push({ role: 'user', content });
+    } else if (m.role === 'assistant' && m.text && !m.error) out.push({ role: 'assistant', content: m.text });
+  });
+  const merged = [];
+  for (const m of out) {
+    const last = merged[merged.length - 1];
+    if (last && last.role === m.role) last.content += '\n\n' + m.content; else merged.push(Object.assign({}, m));
+  }
+  while (merged.length && merged[0].role !== 'user') merged.shift();
+  return merged.slice(-24);
+}
+async function aiSend(text) {
+  if (!ai.built) return;
+  const input = $('#aiInput');
+  text = (text != null ? text : input.value).trim();
+  if (!text || ai.busy) return;
+  if (!aiReady()) { aiOpenPanel(); aiSettingsDialog(); return; }
+  const ctx = await aiBuildContext();
+  ai.messages.push({ role: 'user', text, ctx: ctx.text, ctxLabels: ctx.labels, ts: Date.now() });
+  input.value = ''; input.style.height = 'auto';
+  await aiRun();
+}
+async function aiRun() {
+  const cur = aiCurrent();
+  const asst = { role: 'assistant', text: '', thinking: '', model: cur.model, provider: cur.provider, ts: Date.now(), pending: true };
+  ai.messages.push(asst);
+  aiRenderMessages(true);
+  ai.busy = true; ai.ctrl = new AbortController(); aiRenderSend();
+  const history = aiHistory(ai.messages.length - 1);
+  try {
+    await aiStream({
+      system: aiSystemPrompt(), messages: history, signal: ai.ctrl.signal,
+      on: {
+        text: d => { asst.text += d; aiUpdateMsgSoon(asst); },
+        thinking: d => { asst.thinking += d; aiUpdateMsgSoon(asst); },
+        usage: u => { asst.usage = u; },
+        done: s => { asst.stop = s; },
+      }
+    });
+  } catch (e) {
+    if (e.name === 'AbortError') asst.stopped = true;
+    else { asst.error = e.message; asst.errorKind = e.kind; }
+  } finally {
+    asst.pending = false; ai.busy = false; ai.ctrl = null;
+    aiUpdateMsg(asst); aiRenderSend(); aiSaveChat();
+  }
+}
+function aiStop() { if (ai.ctrl) ai.ctrl.abort(); }
+function aiNewChat() {
+  if (ai.busy) aiStop();
+  ai.messages = [];
+  aiRenderMessages(); aiSaveChat();
+  const i = $('#aiInput'); if (i) i.focus();
+}
+function aiRegenerate() {
+  if (ai.busy) return;
+  while (ai.messages.length && ai.messages[ai.messages.length - 1].role === 'assistant') ai.messages.pop();
+  if (!ai.messages.length) return;
+  aiRun();
+}
+function aiOpenPanel({ focus = true } = {}) {
+  settings.rightPanel = true; saveSettings(); applyLayout();
+  showRightTab('ai');
+  if (focus) setTimeout(() => { const i = $('#aiInput'); if (i) i.focus(); }, 30);
+}
+async function aiAsk(prompt) { aiOpenPanel({ focus: false }); await aiSend(prompt); }
+
+/* ---------- Отрисовка сообщений ---------- */
+const AI_EXT_LANG = { html: 'html', htm: 'html', css: 'css', js: 'javascript', mjs: 'javascript', json: 'json', sql: 'sql', md: 'markdown', bas: 'vba', cls: 'vba', vba: 'vba', py: 'python', ts: 'typescript', xml: 'xml', yml: 'yaml', yaml: 'yaml', sh: 'bash', ps1: 'powershell', txt: 'plaintext', csv: 'plaintext', svg: 'xml' };
+function aiParseInfo(info) {
+  info = (info || '').trim();
+  let path = '', lang = '';
+  const m = /(?:^|\s)(?:file|path|filename|файл)\s*[=:]\s*["']?([^\s"']+)["']?/i.exec(info);
+  if (m) path = m[1];
+  const first = info.split(/\s+/)[0] || '';
+  if (/^(file|path|filename|файл)\s*[=:]/i.test(first)) lang = '';
+  else if (/^[\w+#-]+:[^\s]+\.\w+$/.test(first) && !path) { lang = first.split(':')[0]; path = first.slice(lang.length + 1); }
+  else if (!path && /\.[a-z0-9]{1,6}$/i.test(first) && /[\w-]/.test(first) && !/^\.\w+$/.test(first)) { path = first; }
+  else lang = first;
+  path = path ? normalizePath(path.replace(/^\.\//, '')) : '';
+  if (!lang && path) lang = AI_EXT_LANG[extOf(path)] || '';
+  return { lang: lang.toLowerCase(), path };
+}
+const AI_FILE_HINT = /(?:^|[\s*_`(])((?:[\w.-]+\/)*[\w.-]+\.(?:html?|css|js|mjs|json|sql|md|bas|cls|py|ts|xml|ya?ml|txt|svg|csv))[`*_)]*\s*[:：]?\s*$/i;
+function aiRenderMarkdown(text, blocks) {
+  if (!window.marked) return '<p>' + escHtml(text).replace(/\n/g, '<br>') + '</p>';
+  mdSetup();
+  const tokens = window.marked.lexer(text);
+  for (let i = 0; i < tokens.length; i++) {
+    const t = tokens[i];
+    if (t.type !== 'code') continue;
+    const info = aiParseInfo(t.lang);
+    if (!info.path) {
+      let k = i - 1; while (k >= 0 && tokens[k].type === 'space') k--;
+      const prev = tokens[k];
+      if (prev && (prev.type === 'paragraph' || prev.type === 'heading')) {
+        const mm = AI_FILE_HINT.exec(prev.text.split('\n').pop());
+        if (mm) t.lang = (t.lang ? t.lang.split(/\s+/)[0] : (AI_EXT_LANG[extOf(mm[1])] || '')) + ' file=' + mm[1];
+      }
+    }
+  }
+  const renderer = new window.marked.Renderer();
+  renderer.code = function (a, b) {
+    const code = typeof a === 'object' && a ? a.text : a;
+    const infoStr = typeof a === 'object' && a ? a.lang : b;
+    const { lang, path } = aiParseInfo(infoStr);
+    const i = blocks.length;
+    blocks.push({ code, lang, path });
+    let hl = escHtml(code);
+    const hlLang = { vba: 'vbnet', html: 'xml', tsql: 'sql' }[lang] || lang;
+    if (window.hljs && hlLang && hljs.getLanguage(hlLang)) { try { hl = hljs.highlight(code, { language: hlLang, ignoreIllegals: true }).value; } catch { } }
+    const btn = (act, ic, label, cls = '') => `<button type="button" class="ai-code-btn ${cls}" data-act="${act}" data-i="${i}">${icon(ic)}<span>${label}</span></button>`;
+    const head = path
+      ? `<span class="ai-code-path">${icon('file-code')}<span>${escHtml(path)}</span></span><span class="flex1"></span>${btn('apply', 'check', 'Применить', 'primary')}${btn('copy', 'copy', '')}`
+      : `<span class="ai-code-lang">${escHtml(lang || 'код')}</span><span class="flex1"></span>${btn('insert', 'arrow-down', 'Вставить')}${btn('newtab', 'file-plus', 'В новую вкладку')}${btn('copy', 'copy', '')}`;
+    return `<div class="ai-code"><div class="ai-code-head">${head}</div><pre><code class="hljs">${hl}</code></pre></div>`;
+  };
+  const html = window.marked.parser(tokens, { renderer, gfm: true });
+  return window.DOMPurify ? DOMPurify.sanitize(html, { ADD_ATTR: ['data-act', 'data-i', 'target'] }) : html;
+}
+function aiHelloView() {
+  const box = el('div', { class: 'ai-hello' });
+  box.append(el('h4', { html: icon('sparkles') + '<span>ИИ-помощник</span>' }));
+  if (!aiReady()) {
+    box.append(el('div', { text: 'Подключите Claude или другой ИИ — понадобится ключ API. Ключ хранится только в этом браузере и отправляется напрямую выбранному сервису.' }));
+    const sel = el('select', { class: 'cp-input' });
+    for (const [id, p] of Object.entries(AI_PROVIDERS)) sel.append(el('option', { value: id, text: p.label, selected: id === aiConfig().provider || null }));
+    const key = el('input', { class: 'cp-input', type: 'password', placeholder: 'Ключ API', autocomplete: 'off', spellcheck: 'false' });
+    const hint = el('div', { class: 'field-hint' });
+    const upd = () => { const p = AI_PROVIDERS[sel.value]; key.placeholder = 'Ключ API (' + p.keyHint + ')'; hint.innerHTML = escHtml(p.note) + (p.keyUrl ? ` <a href="${p.keyUrl}" target="_blank" rel="noopener">Получить ключ →</a>` : ''); };
+    sel.addEventListener('change', upd); upd();
+    const go = el('button', {
+      class: 'btn btn-primary', type: 'button', html: icon('key') + '<span>Подключить</span>', onclick: () => {
+        const p = sel.value, k = key.value.trim();
+        if (!k && !AI_PROVIDERS[p].keyOptional) { key.focus(); return; }
+        const cfg = aiConfig(); cfg.provider = p; aiSaveConfig(cfg);
+        aiSetKey(p, k, cfg.remember);
+        if (p === 'custom') { aiSettingsDialog(); return; }
+        aiRenderTop(); aiRenderMessages(); toast('ИИ подключён: ' + AI_PROVIDERS[p].short, 'ok', 1600);
+      }
+    });
+    key.addEventListener('keydown', e => { if (e.key === 'Enter') go.click(); });
+    box.append(el('div', { class: 'ai-setup' }, sel, key, hint, el('div', { style: { display: 'flex', gap: '6px' } }, go, el('button', { class: 'btn', type: 'button', text: 'Подробнее…', onclick: () => aiSettingsDialog() }))));
+    return box;
+  }
+  box.append(el('div', { text: 'Спросите что угодно о коде. Я вижу открытый файл и структуру проекта (переключатели над полем ввода). Готовые файлы из ответа применяются кнопкой «Применить».' }));
+  const ex = el('div', { class: 'ai-examples' });
+  for (const e of AI_EXAMPLES) ex.append(el('button', { class: 'ai-example', type: 'button', text: e, onclick: () => { const i = $('#aiInput'); i.value = e; i.focus(); i.dispatchEvent(new Event('input')); } }));
+  box.append(ex);
+  return box;
+}
+function aiMsgView(m, isLast) {
+  const wrap = el('div', { class: 'ai-msg ' + m.role });
+  if (m.role === 'user') {
+    wrap.append(el('div', { class: 'ai-bubble', text: m.text }));
+    if (m.ctxLabels && m.ctxLabels.length) wrap.append(el('div', { class: 'ai-ctx-note' }, ...m.ctxLabels.map(l => el('span', { text: l }))));
+    return wrap;
+  }
+  wrap.append(el('div', { class: 'ai-who', html: icon('sparkles') + '<span>ИИ</span>' }, el('small', { text: m.model || '' })));
+  if (m.thinking) {
+    const d = el('details', { class: 'ai-think' }, el('summary', { text: m.pending && !m.text ? 'Размышляет…' : 'Ход рассуждений' }), el('div', { text: m.thinking }));
+    wrap.append(d);
+  }
+  const blocks = [];
+  if (m.text) wrap.append(el('div', { class: 'ai-body', html: aiRenderMarkdown(m.text, blocks) }));
+  m._blocks = blocks;
+  if (m.pending && !m.text) wrap.append(el('div', { class: 'ai-status' }, el('span', { class: 'ai-typing', html: '<i></i><i></i><i></i>' }), el('span', { text: m.thinking ? 'Думает…' : 'Пишет…' })));
+  if (m.error) {
+    wrap.append(el('div', { class: 'ai-err' }, el('b', { text: 'Не удалось получить ответ' }), el('div', { text: m.error, style: { whiteSpace: 'pre-wrap' } }),
+      el('div', { style: { display: 'flex', gap: '6px' } },
+        el('button', { class: 'btn btn-sm', type: 'button', text: 'Настройки ИИ', onclick: () => aiSettingsDialog() }),
+        isLast ? el('button', { class: 'btn btn-sm btn-primary', type: 'button', text: 'Повторить', onclick: () => aiRegenerate() }) : null)));
+  }
+  if (!m.pending && !m.error) {
+    const files = blocks.filter(b => b.path);
+    if (files.length >= 2) wrap.append(el('div', { class: 'ai-apply-all' }, el('button', { class: 'btn btn-sm', type: 'button', html: icon('check') + `<span>Применить все файлы (${files.length})</span>`, dataset: { act: 'applyall' } })));
+    const foot = el('div', { class: 'ai-foot' });
+    if (m.stopped) foot.append(el('span', { text: 'Остановлено' }));
+    if (m.stop === 'max_tokens' || m.stop === 'length' || m.stop === 'MAX_TOKENS') foot.append(el('span', { text: 'Ответ обрезан по лимиту длины' }));
+    if (m.usage && (m.usage.input || m.usage.output)) foot.append(el('span', { text: `${tokEst(m.usage.input)} → ${tokEst(m.usage.output)} ток.`, title: 'Токены: запрос → ответ' }));
+    foot.append(el('span', { class: 'flex1' }));
+    if (m.text) foot.append(el('button', { class: 'ai-code-btn', type: 'button', html: icon('copy') + '<span>Копировать</span>', dataset: { act: 'copymsg' } }));
+    if (isLast) foot.append(el('button', { class: 'ai-code-btn', type: 'button', html: icon('refresh') + '<span>Ещё раз</span>', dataset: { act: 'regen' } }));
+    wrap.append(foot);
+  }
+  return wrap;
+}
+function aiRenderMessages(toBottom = true) {
+  const box = $('#aiMsgs');
+  if (!box) return;
+  box.innerHTML = '';
+  if (!ai.messages.length) { box.append(aiHelloView()); aiRenderTop(); return; }
+  ai.messages.forEach((m, i) => { const v = aiMsgView(m, i === ai.messages.length - 1); v._msg = m; m._el = v; box.append(v); });
+  if (toBottom) box.scrollTop = box.scrollHeight;
+  aiRenderTop();
+}
+function aiUpdateMsg(m) {
+  const box = $('#aiMsgs');
+  if (!box || !m._el || !m._el.isConnected) { aiRenderMessages(); return; }
+  const stick = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
+  const v = aiMsgView(m, ai.messages[ai.messages.length - 1] === m);
+  v._msg = m;
+  const open = m._el.querySelector('details.ai-think[open]');
+  if (open) { const d = v.querySelector('details.ai-think'); if (d) d.open = true; }
+  m._el.replaceWith(v); m._el = v;
+  if (stick) box.scrollTop = box.scrollHeight;
+}
+let _aiUpd = null;
+function aiUpdateMsgSoon(m) { if (_aiUpd) return; _aiUpd = setTimeout(() => { _aiUpd = null; aiUpdateMsg(m); }, 60); }
+
+async function aiOnMessagesClick(e) {
+  const b = e.target.closest('[data-act]');
+  if (!b) return;
+  const msgEl = b.closest('.ai-msg');
+  const m = msgEl && msgEl._msg;
+  if (!m) return;
+  const act = b.dataset.act;
+  const blk = m._blocks && m._blocks[+b.dataset.i];
+  if (act === 'copy' && blk) copyText(blk.code).then(() => toast('Скопировано', 'ok', 1000));
+  else if (act === 'insert' && blk) aiInsertCode(blk.code, blk.lang);
+  else if (act === 'newtab' && blk) aiCodeToNewTab(blk.code, blk.lang);
+  else if (act === 'apply' && blk) aiApplyFile(blk.path, blk.code);
+  else if (act === 'applyall') aiApplyAll(m._blocks.filter(x => x.path));
+  else if (act === 'copymsg') copyText(m.text).then(() => toast('Ответ скопирован', 'ok', 1000));
+  else if (act === 'regen') aiRegenerate();
+}
+
+/* ---------- Применение кода из ответа ---------- */
+const AI_LANG_TYPE = { sql: 'sql', tsql: 'sql', markdown: 'md', md: 'md', json: 'json', vba: 'vba', vb: 'vba', vbnet: 'vba', html: 'html', xml: 'html', css: 'css', javascript: 'js', js: 'js' };
+function aiInsertCode(code, lang) {
+  const t = state.active;
+  if (!t) { aiCodeToNewTab(code, lang); return; }
+  activateTab(t);
+  editor.pushUndoStop();
+  editor.executeEdits('ai-insert', editor.getSelections().map(s => ({ range: s, text: code, forceMoveMarkers: true })));
+  editor.pushUndoStop();
+  editor.focus();
+  toast('Код вставлен (Ctrl+Z — отменить)', 'ok', 1500);
+}
+function aiCodeToNewTab(code, lang) { newUntitled(AI_LANG_TYPE[lang] || 'text', code); }
+function withNl(code) { return code.replace(/\s+$/, '') + '\n'; }
+async function aiTargetStatus(path, code) {
+  const tab = state.project ? findTabByPath(path) : state.tabs.find(t => t.untitled && t.name === baseName(path));
+  if (tab) return normEol(tab.model.getValue()).trimEnd() === normEol(code).trimEnd() ? 'same' : 'mod';
+  if (state.project && await projectFileExists(path)) { const cur = await readProjectText(path); return cur != null && normEol(cur).trimEnd() === normEol(code).trimEnd() ? 'same' : 'mod'; }
+  return 'new';
+}
+async function aiCreateFile(path, code, { open = true } = {}) {
+  if (state.project) {
+    const d = fileDefaults(typeFor(path));
+    const body = d.eol === 'CRLF' ? withNl(code).replace(/\r?\n/g, '\r\n') : withNl(code);
+    const h = await writeFileAt(state.project.handle, path, encodeText(body, d.encoding).bytes);
+    await treeAfterWrite(path);
+    if (open) return openFileHandle(h, { path });
+    return null;
+  }
+  const d = fileDefaults(typeFor(path));
+  const t = createTab({ name: baseName(path), text: withNl(code), untitled: true, encoding: d.encoding, eol: d.eol });
+  t._wasDirty = true;
+  if (open) activateTab(t); else renderTabs();
+  return t;
+}
+async function aiApplyFile(path, code) {
+  path = normalizePath(path);
+  if (!path) return;
+  try {
+    const st = await aiTargetStatus(path, code);
+    if (st === 'new') { await aiCreateFile(path, code); toast('Файл создан: ' + path, 'ok', 1800); return; }
+    if (st === 'same') { toast('В файле уже такой код', 'info', 1500); }
+    const tab = state.project ? await openFileByPath(path) : state.tabs.find(t => t.untitled && t.name === baseName(path));
+    if (!tab) return;
+    activateTab(tab);
+    if (st === 'same') return;
+    openProposal(tab, withNl(code), `ИИ предлагает изменить ${tab.name}`);
+  } catch (e) { toast('Не удалось применить: ' + e.message, 'error', 5000); }
+}
+async function aiApplyAll(blocks) {
+  const uniq = new Map();
+  for (const b of blocks) uniq.set(normalizePath(b.path), b.code);
+  const rows = [];
+  for (const [path, code] of uniq) rows.push({ path, code, status: await aiTargetStatus(path, code) });
+  const list = el('div', { class: 'apply-list' });
+  for (const r of rows) {
+    const cb = el('input', { type: 'checkbox', checked: r.status !== 'same' || null });
+    r.cb = cb;
+    list.append(el('label', { class: 'apply-row' }, cb, el('code', { text: r.path }),
+      el('span', { class: 'apply-tag ' + r.status, text: { new: 'новый', mod: 'изменён', same: 'без изменений' }[r.status] })));
+  }
+  const ok = await openModal({
+    title: 'Применить файлы из ответа', width: 520,
+    body: el('div', null, list, el('div', { class: 'field-hint', text: state.project ? 'Новые файлы будут созданы и сохранены в проекте. Изменённые откроются во вкладках с новым текстом — проверьте и сохраните (Ctrl+Shift+S). Отмена — Ctrl+Z в файле.' : 'Проект не открыт — файлы откроются как новые вкладки.' })),
+    buttons: [{ label: 'Отмена', value: false }, { label: 'Применить', primary: true, value: true }]
+  });
+  if (!ok) return;
+  let created = 0, changed = 0, first = null;
+  for (const r of rows) {
+    if (!r.cb.checked) continue;
+    try {
+      if (r.status === 'new') { const t = await aiCreateFile(r.path, r.code, { open: false }); created++; first = first || r.path; if (t && !state.project) first = t; }
+      else {
+        const tab = state.project ? (findTabByPath(r.path) || await openFileHandle(await resolveFileHandle(r.path), { path: r.path, activate: false })) : state.tabs.find(t => t.untitled && t.name === baseName(r.path));
+        if (!tab) continue;
+        tab.model.pushStackElement();
+        tab.model.pushEditOperations([], [{ range: tab.model.getFullModelRange(), text: withNl(r.code) }], () => null);
+        tab.model.pushStackElement();
+        changed++; first = first || r.path;
+      }
+    } catch (e) { toast(`${r.path}: ${e.message}`, 'error', 5000); }
+  }
+  if (state.project) {
+    const html = rows.find(r => r.cb.checked && /\.html?$/i.test(r.path));
+    const target = html ? html.path : (typeof first === 'string' ? first : null);
+    if (target) await openFileByPath(target);
+  } else if (first && typeof first === 'object') activateTab(first);
+  renderTabs();
+  toast(`Создано: ${created}, изменено: ${changed}${changed ? ' — сохраните изменения' : ''}`, 'ok', 3000);
+}
+
+/** Показать предложенные изменения в окне сравнения с кнопками «Принять» / «Отклонить» */
+function openProposal(tab, newText, title) {
+  openDiff({ kind: 'text', text: tab.model.getValue(), tab, title: tab.name + ' — сейчас' }, { kind: 'text', text: newText, tab, title: 'Предложение ИИ (можно править)' }, {
+    proposal: true,
+    note: title,
+    onAccept: text => {
+      if (!state.tabs.includes(tab)) return;
+      activateTab(tab);
+      editor.pushUndoStop();
+      editor.executeEdits('ai-apply', [{ range: tab.model.getFullModelRange(), text }]);
+      editor.pushUndoStop();
+      toast('Изменения применены — сохраните файл (Ctrl+S). Отменить: Ctrl+Z', 'ok', 3000);
+    },
+  });
+}
+
+/* ---------- «Изменить с ИИ» (Ctrl+I) ---------- */
+function aiExtractCode(text) {
+  const m = /```[^\n]*\n([\s\S]*?)```/.exec(text) || /```[^\n]*\n([\s\S]*)$/.exec(text);
+  return m ? m[1].replace(/\s+$/, '') : null;
+}
+async function aiEditSelection(preset) {
+  const tab = state.active;
+  if (!tab) { toast('Откройте файл', 'info'); return; }
+  if (!aiReady()) { aiSettingsDialog(); return; }
+  const m = tab.model;
+  const sel = editor.getSelection();
+  const whole = !sel || sel.isEmpty();
+  const range = whole ? m.getFullModelRange() : new monaco.Range(sel.startLineNumber, 1, sel.endColumn === 1 && sel.endLineNumber > sel.startLineNumber ? sel.endLineNumber - 1 : sel.endLineNumber, 1);
+  const r = whole ? range : new monaco.Range(range.startLineNumber, 1, range.endLineNumber, m.getLineMaxColumn(range.endLineNumber));
+  const original = m.getValueInRange(r);
+  let instruction = preset;
+  if (!instruction) {
+    const ta = el('textarea', { class: 'cp-input', rows: '3', placeholder: 'Например: добавь обработку ошибок; переведи комментарии на русский; оптимизируй запрос…' });
+    const presets = { sql: ['Оптимизируй запрос', 'Отформатируй и добавь комментарии', 'Перепиши через CTE', 'Добавь TRY/CATCH'], vba: ['Добавь обработку ошибок', 'Ускорь через массивы', 'Добавь комментарии', 'Переименуй переменные понятно'], html: ['Сделай адаптивным', 'Улучши разметку (семантика)', 'Добавь стили для красоты'], css: ['Сделай адаптивным', 'Добавь тёмную тему', 'Упрости'], js: ['Исправь ошибки', 'Перепиши через async/await', 'Добавь комментарии'], json: ['Отсортируй по полю id', 'Добавь поле', 'Исправь ошибки'], md: ['Исправь опечатки', 'Сократи', 'Оформи списком'] }[tab.type] || ['Исправь ошибки', 'Добавь комментарии', 'Улучши читаемость'];
+    let closeFn;
+    const chips = el('div', { class: 'ai-edit-presets' }, ...presets.map(p => el('button', { class: 'chip', type: 'button', text: p, onclick: () => { ta.value = p; closeFn && closeFn(); } })));
+    ta.addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); closeFn && closeFn(); } });
+    const res = await openModal({
+      title: whole ? 'Изменить файл с ИИ' : `Изменить строки ${r.startLineNumber}–${r.endLineNumber} с ИИ`, width: 520,
+      body: el('div', null, el('label', { class: 'field-label', text: 'Что сделать?' }), ta, chips, el('div', { class: 'field-hint', text: 'Результат откроется в окне сравнения — его можно поправить, принять или отклонить.' })),
+      onOpen: ({ close }) => { closeFn = () => close(ta.value.trim() || null); setTimeout(() => ta.focus(), 40); },
+      autofocus: false,
+      buttons: [{ label: 'Отмена', value: null }, { label: 'Изменить', primary: true, onClick: () => ta.value.trim() || false }]
+    });
+    if (!res) return;
+    instruction = res;
+  }
+  const lang = fenceLang(tab.type, tab.lang);
+  const full = m.getValue();
+  let prompt = `Файл: ${tab.path || tab.name}\n`;
+  if (!whole && full.length < 80000) prompt += `Весь файл для понимания контекста:\n\`\`\`${lang}\n${full}\n\`\`\`\n\n`;
+  prompt += (whole ? 'Изменяемый код (весь файл):' : `Изменяемый фрагмент (строки ${r.startLineNumber}–${r.endLineNumber}):`) + `\n\`\`\`${lang}\n${original}\n\`\`\`\n\nЗадача: ${instruction}\n\nВерни только новый вариант ${whole ? 'файла' : 'фрагмента'} целиком в одном блоке кода.`;
+  const ctrl = new AbortController();
+  const n = $('#notice');
+  n.className = 'notice notice-info'; n.innerHTML = '';
+  const status = el('span', { class: 'notice-text', text: 'ИИ изменяет код…' });
+  n.append(el('span', { class: 'notice-ic', html: icon('sparkles') }), status, el('button', { class: 'btn btn-sm', text: 'Отменить', onclick: () => ctrl.abort() }));
+  n.hidden = false;
+  let out = '';
+  try {
+    await aiStream({ system: AI_EDIT_SYSTEM, messages: [{ role: 'user', content: prompt }], signal: ctrl.signal, on: { text: d => { out += d; status.textContent = `ИИ изменяет код… получено ${out.length} символов`; }, thinking: () => { if (!out) status.textContent = 'ИИ обдумывает задачу…'; } } });
+  } catch (e) {
+    hideNotice();
+    if (e.name !== 'AbortError') toast(e.message, 'error', 7000);
+    return;
+  }
+  hideNotice();
+  let code = aiExtractCode(out);
+  if (code == null) code = out.trim();
+  if (!code) { toast('ИИ вернул пустой ответ', 'warn'); return; }
+  const so = m.getOffsetAt(r.getStartPosition()), eo = m.getOffsetAt(r.getEndPosition());
+  const proposed = full.slice(0, so) + code.replace(/\r?\n/g, tab.eol === 'CRLF' ? '\r\n' : '\n') + full.slice(eo);
+  openProposal(tab, proposed, `«${instruction}» — ${tab.name}`);
+}
+
+/* ---------- Настройки ИИ ---------- */
+async function aiSettingsDialog() {
+  const cfg = aiConfig();
+  const draft = { provider: cfg.provider, keys: {}, models: Object.assign({}, cfg.models), bases: Object.assign({}, cfg.bases) };
+  for (const p of Object.keys(AI_PROVIDERS)) draft.keys[p] = aiGetKey(p);
+  const sel = el('select', { class: 'cp-input' });
+  for (const [id, p] of Object.entries(AI_PROVIDERS)) sel.append(el('option', { value: id, text: p.label }));
+  const note = el('div', { class: 'field-hint' });
+  const keyInp = el('input', { class: 'cp-input', type: 'password', autocomplete: 'off', spellcheck: 'false' });
+  const eye = el('button', { class: 'btn', type: 'button', title: 'Показать / скрыть ключ', html: icon('eye'), onclick: () => { keyInp.type = keyInp.type === 'password' ? 'text' : 'password'; } });
+  const keyLink = el('a', { target: '_blank', rel: 'noopener', text: 'Получить ключ →' });
+  const modelInp = el('input', { class: 'cp-input', type: 'text', autocomplete: 'off', spellcheck: 'false', list: 'aiModelList' });
+  const dl = el('datalist', { id: 'aiModelList' });
+  const loadBtn = el('button', { class: 'btn', type: 'button', html: icon('refresh') + '<span>Загрузить список</span>' });
+  const baseInp = el('input', { class: 'cp-input', type: 'text', autocomplete: 'off', spellcheck: 'false' });
+  const maxInp = el('input', { class: 'cp-input', type: 'number', min: '1024', max: '128000', step: '1024', value: cfg.maxTokens });
+  const remember = el('input', { type: 'checkbox', checked: cfg.remember || null });
+  const extra = el('textarea', { class: 'cp-input', rows: '2', placeholder: 'Например: отвечай кратко; имена таблиц у нас в схеме dbo; используй табы для отступов' });
+  extra.value = cfg.extra || '';
+  const test = el('div', { class: 'ai-test' });
+  const testBtn = el('button', { class: 'btn', type: 'button', html: icon('zap') + '<span>Проверить подключение</span>' });
+  const warn = el('div', { class: 'ai-note' });
+  const stash = () => { const p = draft.provider; draft.keys[p] = keyInp.value.trim(); draft.models[p] = modelInp.value.trim(); const b = baseInp.value.trim().replace(/\/+$/, ''); if (b && b !== AI_PROVIDERS[p].base) draft.bases[p] = b; else delete draft.bases[p]; };
+  const fill = () => {
+    const p = draft.provider, def = AI_PROVIDERS[p];
+    sel.value = p;
+    note.textContent = def.note;
+    warn.hidden = !def.warn; warn.textContent = def.warn ? def.note : '';
+    note.hidden = !!def.warn;
+    keyInp.value = draft.keys[p] || ''; keyInp.placeholder = def.keyHint;
+    keyLink.hidden = !def.keyUrl; if (def.keyUrl) keyLink.href = def.keyUrl;
+    modelInp.value = draft.models[p] || def.def; modelInp.placeholder = def.def || 'название модели';
+    dl.innerHTML = ''; for (const m of def.models) dl.append(el('option', { value: m }));
+    baseInp.value = draft.bases[p] || def.base; baseInp.placeholder = def.base;
+    maxRow.hidden = def.proto !== 'anthropic';
+    test.textContent = ''; test.className = 'ai-test';
+  };
+  sel.addEventListener('change', () => { stash(); draft.provider = sel.value; fill(); if (sel.value === 'openrouter' && !draft.keys.openrouter) loadBtn.click(); });
+  loadBtn.addEventListener('click', async () => {
+    stash();
+    const p = draft.provider;
+    loadBtn.disabled = true; test.className = 'ai-test'; test.textContent = 'Загружаю список моделей…';
+    try {
+      const list = await aiListModels(p, draft.keys[p], draft.bases[p]);
+      dl.innerHTML = ''; for (const m of list) dl.append(el('option', { value: m.id, label: m.name !== m.id ? m.name : null }));
+      test.className = 'ai-test ok'; test.textContent = `Доступно моделей: ${list.length}. Начните вводить название в поле «Модель».`;
+      if (p === 'openrouter' && (!draft.models[p] || draft.models[p] === 'openrouter/auto')) {
+        const pick = list.find(m => /anthropic\/claude-sonnet/.test(m.id));
+        if (pick) { modelInp.value = pick.id; }
+      }
+    } catch (e) { test.className = 'ai-test err'; test.textContent = e.message; }
+    loadBtn.disabled = false;
+  });
+  testBtn.addEventListener('click', async () => {
+    stash();
+    const p = draft.provider;
+    testBtn.disabled = true; test.className = 'ai-test'; test.textContent = 'Проверяю…';
+    let txt = '';
+    try {
+      await aiStream({ messages: [{ role: 'user', content: 'Ответь одним словом: «готово».' }], maxTokens: 2048, override: { provider: p, def: AI_PROVIDERS[p], key: draft.keys[p], model: draft.models[p] || AI_PROVIDERS[p].def, base: (draft.bases[p] || AI_PROVIDERS[p].base).replace(/\/+$/, '') }, on: { text: d => { txt += d; } } });
+      test.className = 'ai-test ok'; test.textContent = '✓ Подключение работает' + (txt.trim() ? ': «' + txt.trim().slice(0, 60) + '»' : '');
+    } catch (e) { test.className = 'ai-test err'; test.textContent = e.message; }
+    testBtn.disabled = false;
+  });
+  const row = (label, ...ctrl) => el('div', { style: { marginBottom: '12px' } }, el('label', { class: 'field-label', text: label }), ...ctrl);
+  const maxRow = row('Максимальная длина ответа (токенов)', maxInp, el('div', { class: 'field-hint', text: 'У новых моделей Claude часть лимита уходит на размышления. 32 000 хватает для больших файлов.' }));
+  const body = el('div', null,
+    row('Сервис', sel, note, warn),
+    row('Ключ API', el('div', { class: 'ai-key-row' }, keyInp, eye), el('div', { class: 'field-hint' }, 'Ключ хранится только в этом браузере и отправляется напрямую выбранному сервису. ', keyLink)),
+    row('Модель', el('div', { class: 'ai-key-row' }, modelInp, loadBtn), dl),
+    row('Адрес API', baseInp, el('div', { class: 'field-hint', text: 'Меняйте, только если работаете через свой прокси или локальный сервер.' })),
+    maxRow,
+    row('Дополнительные указания для ИИ', extra),
+    el('label', { class: 'check' }, remember, el('span', { text: 'Запомнить ключ в этом браузере (иначе — до закрытия вкладки)' })),
+    el('div', { style: { display: 'flex', alignItems: 'center', gap: '10px', marginTop: '12px', flexWrap: 'wrap' } }, testBtn, test));
+  fill();
+  const ok = await openModal({
+    title: 'Настройки ИИ-помощника', width: 560, body, autofocus: false,
+    buttons: [{ label: 'Отмена', value: false }, { label: 'Сохранить', primary: true, onClick: () => { stash(); return true; } }]
+  });
+  if (!ok) return;
+  const nc = aiConfig();
+  nc.provider = draft.provider; nc.models = draft.models; nc.bases = draft.bases;
+  nc.maxTokens = clamp(+maxInp.value || 32000, 1024, 128000);
+  nc.remember = remember.checked; nc.extra = extra.value;
+  aiSaveConfig(nc);
+  for (const p of Object.keys(AI_PROVIDERS)) aiSetKey(p, draft.keys[p], nc.remember);
+  aiRenderTop();
+  if (!ai.messages.length) aiRenderMessages();
+  toast(aiReady() ? 'ИИ готов: ' + aiCurrent().def.short + ' · ' + aiCurrent().model : 'Настройки сохранены', 'ok', 1800);
+}

@@ -1,0 +1,511 @@
+/* ============================================================
+   Вкладки: открытие, сохранение, закрытие, «грязные» строки,
+   черновики, сессия, внешние изменения, автосохранение
+   ============================================================ */
+function isDirty(tab) { return !!tab && (tab.model.getAlternativeVersionId() !== tab.savedAlt || tab.metaDirty); }
+function findTabByPath(path) {
+  if (!path || !state.project) return null;
+  return state.tabs.find(t => t.path === path && t.projectId === state.project.id) || null;
+}
+function findTabByModel(model) { return state.tabs.find(t => t.model === model) || null; }
+function hashStr(s) { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36) + ':' + s.length; }
+function draftKey(tab) { return tab.untitled ? 'draft:u:' + tab.id : 'draft:' + (tab.projectId || 'x') + ':' + (tab.path || tab.name); }
+const normEol = s => s.replace(/\r\n?/g, '\n');
+function defaultViewMode(type) {
+  if (type === 'md') return settings.mdMode;
+  if (type === 'html') return settings.webMode;
+  // стили и скрипты проекта — рядом со страницей, которая их подключает
+  if ((type === 'css' || type === 'js') && state.project && settings.webMode !== 'editor') return 'split';
+  return 'editor';
+}
+const VIEW_TYPES = new Set(['md', 'html', 'css', 'js']);
+
+function createTab(o) {
+  const id = o.id || uid();
+  const lang = o.lang || monacoLangFor(o.name);
+  const uri = monaco.Uri.from({ scheme: 'codepad', path: '/' + id + '/' + o.name });
+  const model = monaco.editor.createModel(o.text, lang, uri);
+  model.setEOL(o.eol === 'CRLF' ? monaco.editor.EndOfLineSequence.CRLF : monaco.editor.EndOfLineSequence.LF);
+  model.detectIndentation(settings.insertSpaces, settings.tabSize);
+  const type = langToType(lang);
+  const tab = {
+    id, name: o.name, path: o.path || null, handle: o.handle || null, projectId: o.projectId || null,
+    type, lang, model, encoding: o.encoding || 'utf-8', eol: o.eol || 'LF',
+    savedAlt: model.getAlternativeVersionId(), savedText: model.getValue(), savedLines: null, metaDirty: false,
+    lastModified: o.lastModified || 0, rawBytes: o.rawBytes || null, untitled: !!o.untitled,
+    viewState: null, viewMode: o.viewMode || defaultViewMode(type), analysis: null, decoIds: [], goDecoIds: [],
+    deleted: false, externalChange: null, _wasDirty: false,
+  };
+  model.onDidChangeContent(() => onTabContentChange(tab));
+  state.tabs.push(tab);
+  return tab;
+}
+function setTabLanguage(tab, lang) {
+  lang = lang || monacoLangFor(tab.name);
+  tab.lang = lang; tab.type = langToType(lang);
+  if (!VIEW_TYPES.has(tab.type)) tab.viewMode = 'editor';
+  monaco.editor.setModelLanguage(tab.model, lang);
+  monaco.editor.setModelMarkers(tab.model, 'codepad', []);
+  tab.goDecoIds = tab.model.deltaDecorations(tab.goDecoIds, []);
+  if (tab === state.active) { renderToolbar(); applyViewLayout(); analyzeActive(); updateStatus(); aiRenderContext(); }
+}
+
+async function readHandleText(handle) {
+  const file = await handle.getFile();
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const enc = detectEncoding(bytes, extOf(file.name));
+  return { file, bytes, enc, text: decodeBytes(bytes, enc) };
+}
+
+async function openFileHandle(handle, o = {}) {
+  const pid = o.path ? (state.project ? state.project.id : null) : null;
+  for (const t of state.tabs) {
+    let same = false;
+    if (o.path && t.path) same = t.path === o.path && t.projectId === pid;
+    else if (t.handle) { try { same = await t.handle.isSameEntry(handle); } catch { } }
+    if (same) { if (o.activate !== false) activateTab(t); return t; }
+  }
+  let file;
+  try { file = await handle.getFile(); }
+  catch (e) {
+    if (e.name === 'NotAllowedError' && await ensurePermission(handle, 'read')) file = await handle.getFile();
+    else { toast('Не удалось открыть файл: ' + e.message, 'error'); return null; }
+  }
+  const ext = extOf(file.name);
+  if (IMAGE_EXT.has(ext)) { previewImage(file); return null; }
+  if (BINARY_EXT.has(ext)) { toast(`«${file.name}» — двоичный файл, его нельзя открыть как текст`, 'warn'); return null; }
+  if (file.size > 25 * 1024 * 1024) { toast(`Файл слишком большой (${fmtSize(file.size)})`, 'warn'); return null; }
+  if (file.size > 5 * 1024 * 1024 && !(await confirmDialog('Большой файл', `«${file.name}» занимает ${fmtSize(file.size)}. Открыть? Редактор может работать медленнее.`, { okLabel: 'Открыть' }))) return null;
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const enc = detectEncoding(bytes, ext);
+  if (isProbablyBinary(bytes) && !enc.startsWith('utf-16')) { toast(`«${file.name}» похож на двоичный файл и не будет открыт`, 'warn'); return null; }
+  const text = decodeBytes(bytes, enc);
+  const eol = detectEol(text) || fileDefaults(typeFor(file.name)).eol;
+  const tab = createTab({ name: file.name, text, handle, path: o.path || null, projectId: pid, encoding: enc, eol, lastModified: file.lastModified, rawBytes: bytes });
+  const draft = await IDB.get(draftKey(tab));
+  if (draft && typeof draft.text === 'string' && normEol(draft.text) !== normEol(tab.savedText)) {
+    tab.model.pushEditOperations([], [{ range: tab.model.getFullModelRange(), text: draft.text }], () => null);
+    if (draft.encoding) tab.encoding = draft.encoding;
+    const changed = draft.base && draft.base !== hashStr(normEol(tab.savedText));
+    toast(changed
+      ? `«${tab.name}»: восстановлен черновик, но файл тоже менялся — проверьте через «Сравнить с сохранённым»`
+      : `«${tab.name}»: восстановлены несохранённые изменения`, changed ? 'warn' : 'info', 5000);
+  }
+  if (o.activate !== false) activateTab(tab); else renderTabs();
+  renderTreeMarks(); saveSessionSoon();
+  return tab;
+}
+async function openFileByPath(path) {
+  const t = findTabByPath(path);
+  if (t) { activateTab(t); return t; }
+  try { return await openFileHandle(await resolveFileHandle(path), { path }); }
+  catch (e) { toast('Файл не найден: ' + path, 'error'); return null; }
+}
+async function openFileDialog() {
+  if (window.showOpenFilePicker) {
+    try {
+      const opts = { multiple: true, id: 'codepad-open' };
+      if (state.project && !state.project.handle.isVirtual) opts.startIn = state.project.handle;
+      const hs = await window.showOpenFilePicker(opts);
+      for (const h of hs) {
+        let path = null;
+        if (state.project && !state.project.handle.isVirtual) { try { const rel = await state.project.handle.resolve(h); if (rel) path = rel.join('/'); } catch { } }
+        await openFileHandle(h, { path });
+      }
+    } catch (e) { if (e.name !== 'AbortError') toast('Не удалось открыть файл: ' + e.message, 'error'); }
+    return;
+  }
+  for (const f of await pickFiles()) await openPlainFile(f);
+}
+async function openPlainFile(file) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const enc = detectEncoding(bytes, extOf(file.name));
+  if (isProbablyBinary(bytes) && !enc.startsWith('utf-16')) { toast(`«${file.name}» — двоичный файл`, 'warn'); return; }
+  const text = decodeBytes(bytes, enc);
+  const t = createTab({ name: file.name, text, encoding: enc, eol: detectEol(text) || fileDefaults(typeFor(file.name)).eol, rawBytes: bytes });
+  activateTab(t);
+}
+function newUntitled(type, text) {
+  type = type || (state.active ? state.active.type : 'sql');
+  const ext = { sql: 'sql', md: 'md', json: 'json', vba: 'bas', html: 'html', css: 'css', js: 'js', text: 'txt' }[type] || 'txt';
+  const name = `Новый ${state.untitledN++}.${ext}`;
+  const d = fileDefaults(type);
+  const init = text != null ? text : type === 'vba' ? 'Attribute VB_Name = "Module1"\nOption Explicit\n\n' : type === 'html' ? initialContentFor('page.html') : '';
+  const t = createTab({ name, text: init, untitled: true, encoding: d.encoding, eol: d.eol });
+  activateTab(t);
+  if (text == null && type === 'vba') editor.setPosition({ lineNumber: 4, column: 1 });
+  if (text == null && type === 'html') editor.setPosition({ lineNumber: 9, column: 5 });
+  return t;
+}
+
+function activateTab(tab, { focus = true } = {}) {
+  if (!tab || !editor) return;
+  const prev = state.active;
+  if (prev && prev !== tab && editor.getModel() === prev.model) {
+    prev.viewState = editor.saveViewState();
+    if (settings.autosave === 'blur' && prev.handle && isDirty(prev)) saveTab(prev, { quiet: true });
+  }
+  state.active = tab;
+  closeDiff(true);
+  if (editor.getModel() !== tab.model) editor.setModel(tab.model);
+  if (tab.viewState) editor.restoreViewState(tab.viewState);
+  else if (tab.restorePos) {
+    const p = tab.restorePos; tab.restorePos = null;
+    editor.setPosition({ lineNumber: p.line || 1, column: p.col || 1 });
+    if (p.top) editor.setScrollTop(p.top); else editor.revealLineInCenterIfOutsideViewport(p.line || 1);
+  }
+  hideWelcome();
+  if (tab.type === 'html' && tab.path) state.webPage = tab.path;
+  renderTabs(); renderToolbar(); applyViewLayout(); analyzeActive(); renderTreeMarks(); updateStatus(); updateTitle();
+  updateDirtyDiff(tab);
+  aiRenderContext();
+  if (tab.externalChange) showNotice(tab, 'changed'); else if (tab.deleted) showNotice(tab, 'deleted'); else hideNotice();
+  if (focus && tab.viewMode !== 'preview') editor.focus();
+  saveSessionSoon();
+  checkExternal(tab);
+  const at = $('#tabbar .tab.active'); if (at) at.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+}
+
+const draftTimers = new Map();
+function onTabContentChange(tab) {
+  const dirty = isDirty(tab);
+  if (tab._wasDirty !== dirty) { tab._wasDirty = dirty; renderTabs(); renderTreeMarks(); updateTitle(); }
+  if (tab === state.active) { analyzeSoon(); dirtyDiffSoon(); updateStatusSoon(); if (tab.type === 'md') mdPreviewSoon(); aiContextSoon(); }
+  webOnContentChange(tab);
+  clearTimeout(draftTimers.get(tab.id));
+  draftTimers.set(tab.id, setTimeout(() => saveDraft(tab), 1200));
+  if (settings.autosave === 'delay' && tab.handle && dirty) {
+    clearTimeout(tab._autoT); tab._autoT = setTimeout(() => { if (isDirty(tab)) saveTab(tab, { quiet: true }); }, 1500);
+  }
+}
+async function saveDraft(tab) {
+  if (!state.tabs.includes(tab)) return;
+  if (!isDirty(tab)) { await IDB.del(draftKey(tab)); return; }
+  const text = tab.model.getValue();
+  if (text.length > 5 * 1024 * 1024) return;
+  await IDB.set(draftKey(tab), { text, base: hashStr(normEol(tab.savedText)), time: Date.now(), name: tab.name, encoding: tab.encoding, eol: tab.eol });
+  if (tab.untitled) saveSessionSoon();
+}
+
+/* ---------- Подсветка изменённых строк (алгоритм Майерса) ---------- */
+function myersOps(A, B, maxD) {
+  const N = A.length, M = B.length, MAX = N + M, off = MAX + 1;
+  const V = new Int32Array(2 * MAX + 3);
+  const trace = [];
+  for (let d = 0; d <= Math.min(MAX, maxD); d++) {
+    for (let k = -d; k <= d; k += 2) {
+      let x = (k === -d || (k !== d && V[off + k - 1] < V[off + k + 1])) ? V[off + k + 1] : V[off + k - 1] + 1;
+      let y = x - k;
+      while (x < N && y < M && A[x] === B[y]) { x++; y++; }
+      V[off + k] = x;
+      if (x >= N && y >= M) {
+        const ops = [];
+        let cx = N, cy = M;
+        for (let dd = d; dd > 0; dd--) {
+          const Vp = trace[dd - 1], kk = cx - cy, get = q => Vp[q + dd - 1];
+          const pk = (kk === -dd || (kk !== dd && get(kk - 1) < get(kk + 1))) ? kk + 1 : kk - 1;
+          const px = get(pk), py = px - pk;
+          while (cx > px && cy > py) { cx--; cy--; }
+          ops.push(cx === px ? { t: 'i', x: px, y: py } : { t: 'd', x: px, y: py });
+          cx = px; cy = py;
+        }
+        return ops.reverse();
+      }
+    }
+    trace.push(V.slice(off - d, off + d + 1));
+  }
+  return null;
+}
+function lineDiff(a, b) {
+  const na = a.length, nb = b.length;
+  let s = 0;
+  while (s < na && s < nb && a[s] === b[s]) s++;
+  let ea = na, eb = nb;
+  while (ea > s && eb > s && a[ea - 1] === b[eb - 1]) { ea--; eb--; }
+  if (s === ea && s === eb) return [];
+  const A = a.slice(s, ea), B = b.slice(s, eb);
+  if (!A.length) return [{ start: s + 1, end: eb, kind: 'add' }];
+  if (!B.length) return [{ start: Math.max(1, s), end: Math.max(1, s), kind: 'del' }];
+  const ops = myersOps(A, B, 700);
+  if (!ops) return [{ start: s + 1, end: eb, kind: 'mod' }];
+  const res = [];
+  for (let i = 0; i < ops.length;) {
+    let x = ops[i].x, y = ops[i].y, dels = 0;
+    const ins = [];
+    let j = i;
+    while (j < ops.length && ops[j].x === x && ops[j].y === y) {
+      if (ops[j].t === 'd') { dels++; x++; } else { ins.push(y); y++; }
+      j++;
+    }
+    if (ins.length) res.push({ start: s + ins[0] + 1, end: s + ins[ins.length - 1] + 1, kind: dels ? 'mod' : 'add' });
+    else res.push({ start: Math.max(1, s + ops[i].y), end: Math.max(1, s + ops[i].y), kind: 'del' });
+    i = j;
+  }
+  return res;
+}
+const DD_COLORS = { add: '#3fb950', mod: '#d29922', del: '#f85149' };
+function updateDirtyDiff(tab) {
+  if (!tab || !state.tabs.includes(tab)) return;
+  let marks = [];
+  if (tab.model.getValueLength() < 3 * 1024 * 1024 && !tab.untitled) {
+    if (!tab.savedLines) tab.savedLines = tab.savedText.split(/\r\n|\r|\n/);
+    marks = isDirty(tab) || tab.model.getAlternativeVersionId() !== tab.savedAlt ? lineDiff(tab.savedLines, tab.model.getLinesContent()) : [];
+  }
+  const decos = marks.map(m => ({
+    range: new monaco.Range(m.start, 1, m.end, 1),
+    options: {
+      isWholeLine: true, linesDecorationsClassName: 'dd-' + m.kind,
+      overviewRuler: { color: DD_COLORS[m.kind], position: monaco.editor.OverviewRulerLane.Left },
+      minimap: { color: DD_COLORS[m.kind], position: monaco.editor.MinimapPosition.Gutter },
+    }
+  }));
+  tab.decoIds = tab.model.deltaDecorations(tab.decoIds, decos);
+}
+const dirtyDiffSoon = debounce(() => updateDirtyDiff(state.active), 250);
+
+/* ---------- Сохранение ---------- */
+function pickerTypes(tab) {
+  const map = {
+    sql: [{ description: 'SQL-скрипт', accept: { 'text/plain': ['.sql'] } }],
+    md: [{ description: 'Markdown', accept: { 'text/markdown': ['.md', '.markdown'] } }],
+    json: [{ description: 'JSON', accept: { 'application/json': ['.json'] } }],
+    vba: [{ description: 'Модуль VBA', accept: { 'text/plain': ['.bas', '.cls', '.frm', '.vbs'] } }],
+    html: [{ description: 'Веб-страница', accept: { 'text/html': ['.html', '.htm'] } }],
+    css: [{ description: 'Стили CSS', accept: { 'text/css': ['.css'] } }],
+    js: [{ description: 'JavaScript', accept: { 'text/javascript': ['.js', '.mjs'] } }],
+  };
+  return map[tab.type];
+}
+/** Куда сохранить новый файл, если открыт проект: путь в проекте или «на компьютер» */
+async function askProjectPath(tab, as) {
+  const def = tab.path || (tab.untitled ? tab.name.replace(/^Новый (\d+)/, 'новый$1') : tab.name);
+  const extra = window.showSaveFilePicker ? [{ label: 'На компьютер…', value: '__disk__' }] : [];
+  for (; ;) {
+    const r = await promptDialog(as ? 'Сохранить как' : 'Сохранить в проект', `Путь в проекте «${state.project.name}»:`, def,
+      { selectBase: true, validate: validatePath, okLabel: 'Сохранить', extraButtons: extra, hint: 'Можно указать папку: css/style.css. Недостающие папки будут созданы.' });
+    if (!r || r === '__disk__') return r;
+    const path = normalizePath(r);
+    const other = findTabByPath(path);
+    if (other && other !== tab) { toast(`«${path}» уже открыт в другой вкладке — выберите другое имя`, 'warn'); continue; }
+    const parent = await resolveDirHandle(dirOf(path), true);
+    if (path !== tab.path && await entryExists(parent, baseName(path)) &&
+      !(await confirmDialog('Файл уже есть', `«${path}» уже существует. Заменить его?`, { okLabel: 'Заменить', danger: true }))) continue;
+    return { path, handle: await parent.getFileHandle(baseName(path), { create: true }) };
+  }
+}
+async function saveTab(tab, { as = false, quiet = false } = {}) {
+  if (!tab) return false;
+  let handle = tab.handle, projPath = undefined;
+  const oldKey = draftKey(tab);
+  if (as || !handle) {
+    if (quiet) return false;
+    let r = null;
+    if (state.project) {
+      try { r = await askProjectPath(tab, as); } catch (e) { toast('Не удалось подготовить файл: ' + e.message, 'error'); return false; }
+      if (!r) return false;
+      if (r !== '__disk__') { handle = r.handle; projPath = r.path; }
+    }
+    if (!state.project || r === '__disk__') {
+      if (!window.showSaveFilePicker) {
+        const text = tab.model.getValue();
+        downloadBlob(tab.name, new Blob([encodeText(text, tab.encoding).bytes]));
+        markSaved(tab, text, null);
+        toast(`«${tab.name}» скачан. Чтобы сохранять прямо в папку, откройте CodePad в Chrome или Edge`, 'info', 6000);
+        return true;
+      }
+      try {
+        const opts = { suggestedName: tab.name, id: 'codepad-save' };
+        const types = pickerTypes(tab); if (types) opts.types = types;
+        if (state.project && !state.project.handle.isVirtual) opts.startIn = state.project.handle; else if (tab.handle && !tab.handle.isVirtual) opts.startIn = tab.handle;
+        handle = await window.showSaveFilePicker(opts);
+      } catch (e) { if (e.name !== 'AbortError') toast('Не удалось сохранить: ' + e.message, 'error'); return false; }
+    }
+  }
+  const isNew = handle !== tab.handle;
+  if (isNew && tab.type === 'vba' && /^[A-Za-zЀ-ӿ][\wЀ-ӿ]*$/.test(stemOf(handle.name))) {
+    const m = tab.model, first = m.getLineCount() ? m.getLineContent(1) : '';
+    if (/^Attribute\s+VB_Name\s*=\s*"Module1"\s*$/i.test(first))
+      m.pushEditOperations([], [{ range: new monaco.Range(1, 1, 1, first.length + 1), text: `Attribute VB_Name = "${stemOf(handle.name)}"` }], () => null);
+  }
+  const text = tab.model.getValue();
+  const bad = unencodableChars(text, tab.encoding);
+  if (bad.length) {
+    if (quiet) { setStatusFlash(`Автосохранение пропущено: в тексте есть символы вне ${ENC_SHORT[tab.encoding]}`, 'warn'); return false; }
+    const r = await choiceDialog('Символы не помещаются в кодировку',
+      `В тексте есть символы, которых нет в кодировке ${ENC_SHORT[tab.encoding]}: ${bad.join(' ')}\nПри сохранении они превратятся в «?». VBE на русской Windows ожидает Windows-1251.`,
+      [{ label: 'Отмена', value: null }, { spacer: true }, { label: 'Сохранить в UTF-8', value: 'utf8' }, { label: 'Сохранить как есть', value: 'keep', primary: true }]);
+    if (!r) return false;
+    if (r === 'utf8') tab.encoding = 'utf-8';
+  }
+  const { bytes } = encodeText(text, tab.encoding);
+  try { await writeHandle(handle, bytes); }
+  catch (e) { toast('Ошибка записи: ' + e.message, 'error'); return false; }
+  if (isNew) {
+    const wasUntitled = tab.untitled;
+    tab.handle = handle; tab.untitled = false;
+    if (handle.name !== tab.name) { tab.name = handle.name; setTabLanguage(tab); }
+    tab.path = null; tab.projectId = null;
+    if (projPath !== undefined) { tab.path = projPath; tab.projectId = state.project.id; }
+    else if (state.project && !state.project.handle.isVirtual) { try { const rel = await state.project.handle.resolve(handle); if (rel) { tab.path = rel.join('/'); tab.projectId = state.project.id; } } catch { } }
+    if (wasUntitled) IDB.del('draft:u:' + tab.id);
+  }
+  try { tab.lastModified = (await handle.getFile()).lastModified; } catch { }
+  markSaved(tab, text, bytes);
+  if (oldKey !== draftKey(tab)) IDB.del(oldKey);
+  if (isNew && tab.path) await treeAfterWrite(tab.path);
+  if (tab.type === 'sql' && state.project) indexProjectSqlSoon();
+  if (tab.type === 'html' && tab.path) state.webPage = tab.path;
+  if (quiet) setStatusFlash('Автосохранено: ' + tab.name, 'ok');
+  else toast('Сохранено: ' + tab.name, 'ok', 1500);
+  saveSessionSoon();
+  return true;
+}
+function markSaved(tab, text, bytes) {
+  tab.savedAlt = tab.model.getAlternativeVersionId();
+  tab.savedText = text; tab.savedLines = null; tab.metaDirty = false; tab._wasDirty = false;
+  if (bytes) tab.rawBytes = bytes;
+  tab.externalChange = null; tab.deleted = false;
+  clearTimeout(draftTimers.get(tab.id));
+  IDB.del(draftKey(tab));
+  renderTabs(); renderTreeMarks(); updateStatus(); updateTitle();
+  if (tab === state.active) { updateDirtyDiff(tab); hideNotice(); }
+}
+async function saveAll() {
+  let n = 0;
+  for (const t of state.tabs.slice()) if (isDirty(t)) { activateTab(t, { focus: false }); if (await saveTab(t)) n++; else break; }
+  if (!n) toast('Нет несохранённых файлов', 'info', 1400);
+}
+
+/* ---------- Закрытие ---------- */
+async function closeTab(tab, { force = false } = {}) {
+  if (!tab || !state.tabs.includes(tab)) return true;
+  if (!force && isDirty(tab)) {
+    if (state.active !== tab) activateTab(tab);
+    const r = await choiceDialog('Несохранённые изменения', `Сохранить изменения в «${tab.name}» перед закрытием?`,
+      [{ label: 'Отмена', value: null }, { spacer: true }, { label: 'Не сохранять', value: 'discard', danger: true }, { label: 'Сохранить', value: 'save', primary: true }]);
+    if (!r) return false;
+    if (r === 'save' && !(await saveTab(tab))) return false;
+  }
+  const idx = state.tabs.indexOf(tab);
+  state.tabs.splice(idx, 1);
+  clearTimeout(draftTimers.get(tab.id));
+  IDB.del(draftKey(tab));
+  if (state.active === tab) {
+    state.active = null;
+    const next = state.tabs[idx] || state.tabs[idx - 1];
+    if (next) activateTab(next);
+    else { editor.setModel(null); showWelcome(); renderToolbar(); updateStatus(); renderRightPanel(); applyViewLayout(); hideNotice(); updateTitle(); aiRenderContext(); }
+  }
+  tab.model.dispose();
+  renderTabs(); renderTreeMarks(); saveSessionSoon(); updateTitle();
+  return true;
+}
+async function closeTabs(list) { for (const t of list) if (!(await closeTab(t))) return false; return true; }
+
+/* ---------- Сессия ---------- */
+function sessionData() {
+  const tabs = [];
+  for (const t of state.tabs) {
+    if (t.untitled || !t.path || !state.project || t.projectId !== state.project.id) continue;
+    const vs = t === state.active && editor.getModel() === t.model ? editor.saveViewState() : t.viewState;
+    const pos = vs && vs.cursorState && vs.cursorState[0] && vs.cursorState[0].position;
+    tabs.push({ path: t.path, line: pos ? pos.lineNumber : 1, col: pos ? pos.column : 1, top: vs && vs.viewState ? vs.viewState.scrollTop : 0, viewMode: t.viewMode });
+  }
+  return { tabs, active: state.active && state.active.path, expanded: expandedPaths(), webPage: state.webPage };
+}
+const saveSessionSoon = debounce(async () => {
+  if (state.project) await updateRecentSession(state.project.id, sessionData());
+  await IDB.set('untitled', state.tabs.filter(t => t.untitled).map(t => ({ id: t.id, name: t.name, encoding: t.encoding, eol: t.eol, viewMode: t.viewMode, lang: t.lang })));
+  LS.set('untitledN', state.untitledN);
+}, 700);
+async function restoreSession(s) {
+  for (const p of s.expanded || []) await expandPath(p);
+  renderTree();
+  if (s.webPage) state.webPage = s.webPage;
+  let target = null;
+  for (const t of s.tabs || []) {
+    let h; try { h = await resolveFileHandle(t.path); } catch { continue; }
+    const tab = await openFileHandle(h, { path: t.path, activate: false });
+    if (!tab) continue;
+    tab.viewMode = (VIEW_TYPES.has(tab.type) && (t.viewMode || t.mdMode)) || tab.viewMode; tab.restorePos = t;
+    if (t.path === s.active) target = tab;
+  }
+  target = target || state.tabs[state.tabs.length - 1];
+  if (target) activateTab(target);
+}
+async function restoreUntitled() {
+  state.untitledN = LS.get('untitledN', 1);
+  const list = (await IDB.get('untitled')) || [];
+  let last = null;
+  for (const u of list) {
+    const d = await IDB.get('draft:u:' + u.id);
+    if (!d || !d.text) continue;
+    const t = createTab({ id: u.id, name: u.name, text: '', untitled: true, encoding: u.encoding, eol: u.eol, viewMode: u.viewMode || u.mdMode, lang: u.lang });
+    t.model.pushEditOperations([], [{ range: t.model.getFullModelRange(), text: d.text }], () => null);
+    t._wasDirty = true;
+    last = t;
+  }
+  if (last) { renderTabs(); activateTab(last); }
+}
+
+/* ---------- Изменения файла на диске ---------- */
+async function checkExternal(tab) {
+  if (!tab || !tab.handle || tab._checking || !state.tabs.includes(tab)) return;
+  tab._checking = true;
+  try {
+    let file;
+    try { file = await tab.handle.getFile(); }
+    catch (e) {
+      if (e.name === 'NotFoundError' && !tab.deleted) { tab.deleted = true; renderTabs(); if (tab === state.active) showNotice(tab, 'deleted'); }
+      return;
+    }
+    if (tab.deleted) { tab.deleted = false; renderTabs(); if (tab === state.active) hideNotice(); }
+    if (!tab.lastModified || file.lastModified === tab.lastModified) return;
+    if (tab.externalChange && tab.externalChange.lastModified === file.lastModified) return;
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const text = decodeBytes(bytes, detectEncoding(bytes, extOf(file.name)));
+    if (normEol(text) === normEol(tab.savedText)) { tab.lastModified = file.lastModified; return; }
+    if (!isDirty(tab)) { reloadTabFromBytes(tab, bytes, file.lastModified); toast(`«${tab.name}» обновлён с диска`, 'info', 2200); }
+    else { tab.externalChange = { bytes, lastModified: file.lastModified }; renderTabs(); if (tab === state.active) showNotice(tab, 'changed'); }
+  } finally { tab._checking = false; }
+}
+function reloadTabFromBytes(tab, bytes, lastModified, enc) {
+  enc = enc || detectEncoding(bytes, extOf(tab.name));
+  const text = decodeBytes(bytes, enc);
+  tab.encoding = enc;
+  const eol = detectEol(text); if (eol) { tab.eol = eol; tab.model.setEOL(eol === 'CRLF' ? 1 : 0); }
+  const vs = tab === state.active ? editor.saveViewState() : null;
+  tab.model.pushEditOperations([], [{ range: tab.model.getFullModelRange(), text }], () => null);
+  if (vs) editor.restoreViewState(vs);
+  if (lastModified) tab.lastModified = lastModified;
+  markSaved(tab, tab.model.getValue(), bytes);
+  if (tab === state.active) analyzeActive();
+}
+async function checkAllExternal() { for (const t of state.tabs.slice()) await checkExternal(t); }
+
+function showNotice(tab, kind) {
+  const n = $('#notice');
+  n.innerHTML = '';
+  n.className = 'notice notice-' + (kind === 'deleted' ? 'error' : 'warn');
+  if (kind === 'changed') {
+    n.append(el('span', { class: 'notice-ic', html: icon('alert') }),
+      el('span', { class: 'notice-text', text: `«${tab.name}» изменён другой программой, а здесь есть несохранённые правки.` }),
+      el('button', { class: 'btn btn-sm', text: 'Сравнить', onclick: () => openDiff({ kind: 'bytes', bytes: tab.externalChange.bytes, tab, title: tab.name + ' — на диске' }, { kind: 'tab', tab, title: tab.name + ' — здесь' }) }),
+      el('button', { class: 'btn btn-sm', text: 'Загрузить с диска', onclick: () => { const x = tab.externalChange; reloadTabFromBytes(tab, x.bytes, x.lastModified); hideNotice(); } }),
+      el('button', { class: 'btn btn-sm btn-primary', text: 'Оставить мою версию', onclick: () => { tab.lastModified = tab.externalChange.lastModified; tab.externalChange = null; renderTabs(); hideNotice(); } }));
+  } else {
+    n.append(el('span', { class: 'notice-ic', html: icon('error') }),
+      el('span', { class: 'notice-text', text: `«${tab.name}» удалён или перемещён.` }),
+      el('button', { class: 'btn btn-sm btn-primary', text: 'Сохранить заново', onclick: async () => {
+        if (tab.path && state.project && tab.projectId === state.project.id) {
+          try { tab.handle = await (await resolveDirHandle(dirOf(tab.path), true)).getFileHandle(baseName(tab.path), { create: true }); } catch (e) { toast(e.message, 'error'); return; }
+        }
+        tab.metaDirty = true;
+        if (await saveTab(tab)) { hideNotice(); if (tab.path) treeAfterWrite(tab.path); }
+      } }),
+      el('button', { class: 'btn btn-sm', text: 'Сохранить как…', onclick: () => saveTab(tab, { as: true }) }),
+      el('button', { class: 'btn btn-sm', text: 'Закрыть вкладку', onclick: () => closeTab(tab) }));
+  }
+  n.hidden = false;
+}
+function hideNotice() { const n = $('#notice'); n.hidden = true; n.innerHTML = ''; }
