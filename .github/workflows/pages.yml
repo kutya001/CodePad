@@ -32,7 +32,7 @@ jobs:
           cp -r index.html css js _site/
           cp dist/CodePad.html _site/CodePad.html
           touch _site/.nojekyll
-      - uses: actions/configure-pages@v5
+      - uses: actions/configure-pages@v6
         if: github.event_name != 'pull_request'
       - uses: actions/upload-pages-artifact@v5
         if: github.event_name != 'pull_request'
