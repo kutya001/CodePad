@@ -8,6 +8,14 @@
 .ai-model .ic { width: 14px; height: 14px; color: var(--c-ai); }
 .ai-model span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ai-model small { color: var(--muted); }
+.ai-top { flex-wrap: wrap; row-gap: 4px; }
+.ai-pick { display: inline-flex; align-items: center; gap: 5px; min-width: 0; max-width: 150px; height: 26px; padding: 0 6px 0 8px; border-radius: 6px; border: 1px solid var(--border2); background: var(--panel2); color: var(--text); cursor: pointer; font-size: 12px; white-space: nowrap; }
+.ai-pick:hover, .ai-pick.open { border-color: var(--c-ai); }
+.ai-pick span { overflow: hidden; text-overflow: ellipsis; }
+.ai-pick .ic { width: 13px; height: 13px; flex: none; color: var(--c-ai); }
+.ai-pick .ai-caret { width: 11px; height: 11px; color: var(--muted); }
+.ai-pick.dim { color: var(--muted); }
+#aiProvBtn { font-weight: 600; }
 
 .ai-msgs { flex: 1 1 auto; overflow: auto; padding: 10px 10px 4px; display: flex; flex-direction: column; gap: 12px; }
 .ai-msg { display: flex; flex-direction: column; gap: 4px; min-width: 0; }

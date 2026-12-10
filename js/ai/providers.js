@@ -14,7 +14,7 @@ const AI_PROVIDERS = {
   gemini: {
     label: 'Google Gemini', short: 'Gemini', proto: 'gemini', base: 'https://generativelanguage.googleapis.com/v1beta',
     keyUrl: 'https://aistudio.google.com/apikey', keyHint: 'AIza…',
-    models: ['gemini-flash-latest', 'gemini-pro-latest', 'gemini-flash-lite-latest'], def: 'gemini-flash-latest',
+    models: ['gemini-3.8-flash', 'gemini-4-argon', 'gemini-3.6-flash', 'gemini-3.5-flash-lite'], def: 'gemini-3.8-flash',
     note: 'Ключ бесплатно выдаётся в Google AI Studio.',
   },
   openrouter: {
@@ -47,7 +47,9 @@ const ANTHROPIC_VERSION = '2026-10-21';
 
 /* ---------- Настройки и ключи ---------- */
 function aiConfig() {
-  return Object.assign({ provider: 'anthropic', models: {}, bases: {}, maxTokens: 32000, remember: true, extra: '', ctx: { file: true, selection: true, tabs: false, tree: true } }, LS.get('ai', {}));
+  const c = Object.assign({ provider: 'anthropic', models: {}, bases: {}, effort: {}, modelLists: {}, showThinking: true, maxTokens: 32000, remember: true, extra: '', ctx: { file: true, selection: true, tabs: false, tree: true } }, LS.get('ai', {}));
+  c.effort = c.effort || {}; c.modelLists = c.modelLists || {};
+  return c;
 }
 function aiSaveConfig(cfg) { LS.set('ai', cfg); }
 function aiGetKey(provider) {
@@ -65,9 +67,68 @@ function aiCurrent() {
   const cfg = aiConfig();
   const p = AI_PROVIDERS[cfg.provider] ? cfg.provider : 'anthropic';
   const def = AI_PROVIDERS[p];
-  return { cfg, provider: p, def, key: aiGetKey(p), model: cfg.models[p] || def.def, base: (cfg.bases[p] || def.base).replace(/\/+$/, '') };
+  return { cfg, provider: p, def, key: aiGetKey(p), model: cfg.models[p] || def.def, effort: cfg.effort[p] || 'auto', base: (cfg.bases[p] || def.base).replace(/\/+$/, '') };
 }
 function aiReady() { const c = aiCurrent(); return !!(c.model && (c.key || c.def.keyOptional)); }
+
+/* ---------- Модели и уровни мышления ---------- */
+const AI_MODEL_INFO = {
+  'claude-sonnet-5-5': ['Sonnet 5.5', 'быстрый и умный — для большинства задач'],
+  'claude-opus-5-5': ['Opus 5.5', 'сложные задачи, большой код'],
+  'claude-fable-5-2': ['Fable 5.2', 'самый мощный — медленнее и дороже'],
+  'claude-haiku-5-5': ['Haiku 5.5', 'самый быстрый и дешёвый'],
+  'gemini-3.8-flash': ['Gemini 3.8 Flash', 'быстрый'],
+  'gemini-4-argon': ['Gemini 4 Argon', 'самый мощный Gemini'],
+  'gemini-3.6-flash': ['Gemini 3.6 Flash', 'быстрый, стабильный'],
+  'gemini-3.5-flash-lite': ['Gemini 3.5 Flash-Lite', 'самый дешёвый'],
+  'deepseek-chat': ['DeepSeek Chat', 'без размышлений, быстро'],
+  'deepseek-reasoner': ['DeepSeek Reasoner', 'с размышлениями'],
+};
+/** Короткое название модели для кнопки */
+function aiModelLabel(id) {
+  if (!id) return 'модель не выбрана';
+  if (AI_MODEL_INFO[id]) return AI_MODEL_INFO[id][0];
+  const m = /^claude-([a-z]+)-(\d+)(?:-(\d+))?(?:-\d{8})?$/.exec(id);
+  if (m) return m[1][0].toUpperCase() + m[1].slice(1) + ' ' + m[2] + (m[3] ? '.' + m[3] : '');
+  return id.includes('/') ? id.slice(id.lastIndexOf('/') + 1) : id;
+}
+/** Возможности модели Claude по документации: уровни effort, можно ли выключить размышления */
+function claudeCaps(model) {
+  const m = (model || '').toLowerCase();
+  const v5 = /claude-(fable|mythos|opus|sonnet|haiku)-5|mythos-preview/.test(m);
+  const legacyAdaptive = /opus-4-[678]|sonnet-4-6/.test(m);
+  const levels = [];
+  if (v5 || legacyAdaptive || /opus-4-5/.test(m)) levels.push('low', 'medium', 'high');
+  if ((v5 && !/mythos-preview/.test(m)) || /opus-4-[78]/.test(m)) levels.push('xhigh');
+  if (v5 || legacyAdaptive) levels.push('max');
+  return {
+    v5, legacyAdaptive, levels,
+    off: /sonnet-5-5/.test(m) ? 'between_tools' : /haiku-5-5/.test(m) ? 'disabled' : null,
+    def: /opus-5-5|haiku-5-5/.test(m) ? 'medium' : 'high',
+  };
+}
+const EFFORT_LABEL = { auto: 'Авто', off: 'Без размышлений', none: 'Без размышлений', minimal: 'Минимальный', low: 'Низкий', medium: 'Средний', high: 'Высокий', xhigh: 'Очень высокий', max: 'Максимум' };
+const EFFORT_HINT = { off: 'отвечает сразу', minimal: 'почти без размышлений', low: 'быстро и дёшево', medium: 'баланс', high: 'тщательно', xhigh: 'для сложного кода', max: 'дольше и дороже всего' };
+/** Уровни мышления, доступные для провайдера и модели: { levels: [...], note } */
+function aiThinkingOptions(provider, model) {
+  const def = AI_PROVIDERS[provider];
+  const m = (model || '').toLowerCase();
+  if (def.proto === 'anthropic') {
+    const c = claudeCaps(model);
+    const levels = c.levels.length ? ['auto', ...(c.off ? ['off'] : []), ...c.levels] : ['auto'];
+    return { levels, autoHint: c.levels.length ? 'как у модели: ' + EFFORT_LABEL[c.def].toLowerCase() : 'модель не поддерживает выбор' };
+  }
+  if (def.proto === 'gemini') {
+    if (/gemini-2\.5/.test(m)) return { levels: ['auto', ...(/flash/.test(m) ? ['off'] : []), 'low', 'medium', 'high'], autoHint: 'модель решает сама' };
+    return { levels: ['auto', ...(/flash|lite/.test(m) ? ['minimal'] : []), 'low', 'medium', 'high'], autoHint: 'как у модели' };
+  }
+  if (provider === 'openrouter') return { levels: ['auto', 'off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'], autoHint: 'как у модели' };
+  if (provider === 'deepseek') return { levels: ['auto'], autoHint: 'размышления включает модель deepseek-reasoner' };
+  return { levels: ['auto', 'off', 'low', 'medium', 'high', 'xhigh'], autoHint: 'как у модели' };   // OpenAI и свой сервер: reasoning_effort
+}
+function aiEffortFor(provider, model, effort) {
+  return aiThinkingOptions(provider, model).levels.includes(effort) ? effort : 'auto';
+}
 
 /* ---------- Чтение потока SSE ---------- */
 async function* sseEvents(response, signal) {
@@ -141,18 +202,36 @@ async function aiStream({ system, messages, maxTokens, signal, on = {}, override
   const { provider, def, key, model, base } = cur;
   if (!model) throw new AiError('Не выбрана модель — откройте настройки ИИ.', 'config');
   if (!key && !def.keyOptional) throw new AiError('Не указан ключ API — откройте настройки ИИ.', 'auth');
-  const maxTok = maxTokens || cur.cfg.maxTokens || 32000;
+  const effort = aiEffortFor(provider, model, cur.effort || 'auto');
+  const showThinking = cur.cfg.showThinking !== false;
+  let maxTok = maxTokens || cur.cfg.maxTokens || 32000;
   let url, headers, body;
   if (def.proto === 'anthropic') {
     url = base + '/v1/messages';
     headers = { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': ANTHROPIC_VERSION, 'anthropic-dangerous-direct-browser-access': 'true' };
+    const caps = claudeCaps(model);
+    // на высоких уровнях модели нужно место и для размышлений, и для ответа
+    if ((effort === 'xhigh' || effort === 'max') && !maxTokens) maxTok = Math.max(maxTok, 64000);
     body = { model, max_tokens: maxTok, stream: true, messages };
     if (system) body.system = system;
+    if (effort === 'off' && caps.off) body.thinking = { type: caps.off };
+    else {
+      if (effort !== 'auto' && effort !== 'off') body.output_config = { effort };
+      // у Claude 5 размышления включены всегда, но их текст по умолчанию скрыт — просим краткое изложение
+      if (showThinking && (caps.v5 || caps.legacyAdaptive)) body.thinking = { type: 'adaptive', display: 'summarized' };
+    }
   } else if (def.proto === 'gemini') {
     url = `${base}/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`;
     headers = { 'content-type': 'application/json', 'x-goog-api-key': key };
     body = { contents: messages.map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })) };
     if (system) body.systemInstruction = { parts: [{ text: system }] };
+    const tc = {};
+    if (showThinking && effort !== 'off') tc.includeThoughts = true;
+    if (effort !== 'auto') {
+      if (/gemini-2\.5/i.test(model)) tc.thinkingBudget = { off: 0, low: 1024, medium: 8192, high: 24576 }[effort];
+      else tc.thinkingLevel = effort;
+    }
+    if (Object.keys(tc).length) body.generationConfig = { thinkingConfig: tc };
   } else {
     url = base + '/chat/completions';
     headers = { 'content-type': 'application/json' };
@@ -160,6 +239,10 @@ async function aiStream({ system, messages, maxTokens, signal, on = {}, override
     if (provider === 'openrouter') { headers['X-Title'] = 'CodePad'; }
     body = { model, stream: true, messages: system ? [{ role: 'system', content: system }, ...messages] : messages };
     if (provider === 'openai') body.stream_options = { include_usage: true };
+    if (effort !== 'auto') {
+      if (provider === 'openrouter') body.reasoning = { effort: effort === 'off' ? 'none' : effort };
+      else body.reasoning_effort = effort === 'off' ? 'none' : effort;
+    }
   }
   let res;
   try { res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal }); }
@@ -189,7 +272,8 @@ async function aiStream({ system, messages, maxTokens, signal, on = {}, override
       if (j.error) throw new AiError(AI_PROVIDERS[provider].short + ': ' + (j.error.message || 'ошибка'), 'http');
       const ch = j.choices && j.choices[0];
       if (ch && ch.delta) {
-        const r = ch.delta.reasoning || ch.delta.reasoning_content;
+        const rd = Array.isArray(ch.delta.reasoning_details) ? ch.delta.reasoning_details.map(x => x.text || x.summary || '').join('') : '';
+        const r = rd || ch.delta.reasoning || ch.delta.reasoning_content;
         if (r) on.thinking && on.thinking(r);
         if (ch.delta.content) on.text && on.text(ch.delta.content);
       }
@@ -199,7 +283,7 @@ async function aiStream({ system, messages, maxTokens, signal, on = {}, override
   }
   on.usage && on.usage(usage);
   on.done && on.done(stop);
-  return { stop, usage, model };
+  return { stop, usage, model, effort };
 }
 
 /** Список моделей провайдера */

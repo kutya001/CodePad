@@ -54,8 +54,11 @@ function aiOnProjectChange() {
 function aiBuildPanel() {
   const pane = $('#paneAi');
   pane.innerHTML = '';
+  const pick = (id, title, fn) => el('button', { class: 'ai-pick', id, type: 'button', title, onclick: e => { const b = e.currentTarget; if (b.classList.contains('open')) { closeMenus(); return; } fn(b); } });
   const top = el('div', { class: 'ai-top' },
-    el('button', { class: 'ai-model', id: 'aiModelBtn', type: 'button', title: 'Провайдер и модель — нажмите, чтобы изменить', onclick: () => aiSettingsDialog() }),
+    pick('aiProvBtn', 'Сервис ИИ', aiProviderMenu),
+    pick('aiModelBtn', 'Модель', aiModelMenu),
+    pick('aiEffortBtn', 'Уровень мышления: сколько модель размышляет перед ответом', aiEffortMenu),
     el('div', { class: 'flex1' }),
     el('button', { class: 'icon-btn', type: 'button', title: 'Новый чат', html: icon('plus'), onclick: () => aiNewChat() }),
     el('button', { class: 'icon-btn', type: 'button', title: 'Настройки ИИ', html: icon('key'), onclick: () => aiSettingsDialog() }));
@@ -82,12 +85,20 @@ function aiBuildPanel() {
   aiLoadChat();
 }
 function aiRenderTop() {
-  const b = $('#aiModelBtn');
-  if (b) {
-    const c = aiCurrent();
-    b.innerHTML = icon('sparkles');
-    if (aiReady()) b.append(el('span', null, c.def.short + ' ', el('small', { text: c.model })));
-    else b.append(el('span', { text: 'Подключить ИИ…' }));
+  const c = aiCurrent();
+  const pb = $('#aiProvBtn'), mb = $('#aiModelBtn'), eb = $('#aiEffortBtn');
+  if (pb) {
+    const caret = icon('chevron-down', 'ai-caret');
+    pb.innerHTML = icon('sparkles') + `<span>${escHtml(aiReady() ? c.def.short : 'Подключить ИИ')}</span>` + caret;
+    pb.title = aiReady() ? 'Сервис ИИ: ' + c.def.label : 'Выберите сервис и вставьте ключ API';
+    mb.hidden = eb.hidden = !aiReady();
+    mb.innerHTML = `<span>${escHtml(aiModelLabel(c.model))}</span>` + caret;
+    mb.title = 'Модель: ' + (c.model || 'не выбрана') + ' — нажмите, чтобы выбрать другую';
+    const opts = aiThinkingOptions(c.provider, c.model);
+    const ef = aiEffortFor(c.provider, c.model, c.effort);
+    eb.innerHTML = icon('zap') + `<span>${escHtml(EFFORT_LABEL[ef])}</span>` + caret;
+    eb.title = 'Уровень мышления: ' + EFFORT_LABEL[ef].toLowerCase() + (ef === 'auto' ? ' (' + opts.autoHint + ')' : '');
+    eb.classList.toggle('dim', opts.levels.length < 2);
   }
   const pill = $('#mbAi');
   if (pill) {
@@ -103,6 +114,60 @@ function aiRenderSend() {
   b.classList.toggle('stop', ai.busy);
   b.innerHTML = icon(ai.busy ? 'stop' : 'send');
   b.title = ai.busy ? 'Остановить (Esc)' : 'Отправить (Enter)';
+}
+
+/* ---------- Быстрый выбор: сервис, модель, уровень мышления ---------- */
+function aiSetChoice(fn) {
+  const cfg = aiConfig(); fn(cfg); aiSaveConfig(cfg);
+  aiRenderTop();
+  if (!ai.messages.length) aiRenderMessages();
+}
+function aiProviderMenu(anchor) {
+  const cur = aiConfig().provider;
+  const items = [{ header: 'Сервис ИИ' }];
+  for (const [id, p] of Object.entries(AI_PROVIDERS)) {
+    const has = !!aiGetKey(id) || p.keyOptional;
+    items.push({ label: p.short, checked: id === cur && aiReady(), key: has ? '' : 'нужен ключ', title: p.label, run: () => {
+      if (!has) { aiSetChoice(c => { c.provider = id; }); aiSettingsDialog(); return; }
+      aiSetChoice(c => { c.provider = id; });
+      toast('ИИ: ' + p.short + ' · ' + aiModelLabel(aiCurrent().model), 'ok', 1400);
+    } });
+  }
+  items.push({ sep: true }, { label: 'Ключи и настройки…', icon: 'key', run: () => aiSettingsDialog() });
+  showMenu(items, { anchor, owner: anchor, minWidth: 230 });
+}
+function aiModelMenu(anchor) {
+  const c = aiCurrent();
+  const known = c.def.models.slice();
+  const loaded = (c.cfg.modelLists[c.provider] || []).filter(m => !known.includes(m));
+  const pickModel = id => () => aiSetChoice(cfg => { cfg.models[c.provider] = id; });
+  const row = id => ({ label: aiModelLabel(id), checked: id === c.model, key: AI_MODEL_INFO[id] ? AI_MODEL_INFO[id][1] : (aiModelLabel(id) !== id ? id : ''), title: id, run: pickModel(id) });
+  const items = [{ header: 'Модель · ' + c.def.short }, ...known.map(row)];
+  if (c.model && !known.includes(c.model) && !loaded.includes(c.model)) items.push(row(c.model));
+  if (loaded.length) { items.push({ sep: true }, { header: 'Все модели сервиса' }); items.push(...loaded.slice(0, 60).map(row)); if (loaded.length > 60) items.push({ label: `… ещё ${loaded.length - 60} — выберите в настройках`, run: () => aiSettingsDialog() }); }
+  items.push({ sep: true },
+    { label: 'Загрузить список моделей', icon: 'refresh', run: async () => {
+      try {
+        const list = await aiListModels(c.provider, c.key, c.base);
+        aiSetChoice(cfg => { cfg.modelLists[c.provider] = list.map(m => m.id).slice(0, 400); });
+        toast(`Доступно моделей: ${list.length}`, 'ok', 1600);
+        aiModelMenu(anchor);
+      } catch (e) { toast(e.message, 'error', 6000); }
+    } },
+    { label: 'Другая модель…', icon: 'pencil', run: async () => {
+      const id = await promptDialog('Модель', 'Точное название модели (как в документации сервиса):', c.model, { okLabel: 'Выбрать' });
+      if (id) aiSetChoice(cfg => { cfg.models[c.provider] = id.trim(); });
+    } });
+  showMenu(items, { anchor, owner: anchor, minWidth: 300 });
+}
+function aiEffortMenu(anchor) {
+  const c = aiCurrent();
+  const opts = aiThinkingOptions(c.provider, c.model);
+  const cur = aiEffortFor(c.provider, c.model, c.effort);
+  const items = [{ header: 'Уровень мышления · ' + aiModelLabel(c.model) }];
+  for (const lv of opts.levels) items.push({ label: EFFORT_LABEL[lv], checked: lv === cur, key: lv === 'auto' ? opts.autoHint : (EFFORT_HINT[lv] || ''), run: () => aiSetChoice(cfg => { cfg.effort[c.provider] = lv; }) });
+  items.push({ sep: true }, { label: 'Показывать ход рассуждений', checked: c.cfg.showThinking !== false, run: () => aiSetChoice(cfg => { cfg.showThinking = cfg.showThinking === false; }) });
+  showMenu(items, { anchor, owner: anchor, minWidth: 290 });
 }
 
 /* ---------- Контекст ---------- */
@@ -214,7 +279,7 @@ async function aiSend(text) {
 }
 async function aiRun() {
   const cur = aiCurrent();
-  const asst = { role: 'assistant', text: '', thinking: '', model: cur.model, provider: cur.provider, ts: Date.now(), pending: true };
+  const asst = { role: 'assistant', text: '', thinking: '', model: cur.model, provider: cur.provider, effort: aiEffortFor(cur.provider, cur.model, cur.effort), ts: Date.now(), pending: true };
   ai.messages.push(asst);
   aiRenderMessages(true);
   ai.busy = true; ai.ctrl = new AbortController(); aiRenderSend();
@@ -348,7 +413,7 @@ function aiMsgView(m, isLast) {
     if (m.ctxLabels && m.ctxLabels.length) wrap.append(el('div', { class: 'ai-ctx-note' }, ...m.ctxLabels.map(l => el('span', { text: l }))));
     return wrap;
   }
-  wrap.append(el('div', { class: 'ai-who', html: icon('sparkles') + '<span>ИИ</span>' }, el('small', { text: m.model || '' })));
+  wrap.append(el('div', { class: 'ai-who', html: icon('sparkles') + '<span>ИИ</span>' }, el('small', { text: aiModelLabel(m.model) + (m.effort && m.effort !== 'auto' ? ' · ' + EFFORT_LABEL[m.effort].toLowerCase() : ''), title: m.model || '' })));
   if (m.thinking) {
     const d = el('details', { class: 'ai-think' }, el('summary', { text: m.pending && !m.text ? 'Размышляет…' : 'Ход рассуждений' }), el('div', { text: m.thinking }));
     wrap.append(d);
@@ -587,7 +652,7 @@ async function aiEditSelection(preset) {
 /* ---------- Настройки ИИ ---------- */
 async function aiSettingsDialog() {
   const cfg = aiConfig();
-  const draft = { provider: cfg.provider, keys: {}, models: Object.assign({}, cfg.models), bases: Object.assign({}, cfg.bases) };
+  const draft = { provider: cfg.provider, keys: {}, models: Object.assign({}, cfg.models), bases: Object.assign({}, cfg.bases), lists: {} };
   for (const p of Object.keys(AI_PROVIDERS)) draft.keys[p] = aiGetKey(p);
   const sel = el('select', { class: 'cp-input' });
   for (const [id, p] of Object.entries(AI_PROVIDERS)) sel.append(el('option', { value: id, text: p.label }));
@@ -601,6 +666,7 @@ async function aiSettingsDialog() {
   const baseInp = el('input', { class: 'cp-input', type: 'text', autocomplete: 'off', spellcheck: 'false' });
   const maxInp = el('input', { class: 'cp-input', type: 'number', min: '1024', max: '128000', step: '1024', value: cfg.maxTokens });
   const remember = el('input', { type: 'checkbox', checked: cfg.remember || null });
+  const showTh = el('input', { type: 'checkbox', checked: cfg.showThinking !== false || null });
   const extra = el('textarea', { class: 'cp-input', rows: '2', placeholder: 'Например: отвечай кратко; имена таблиц у нас в схеме dbo; используй табы для отступов' });
   extra.value = cfg.extra || '';
   const test = el('div', { class: 'ai-test' });
@@ -629,6 +695,7 @@ async function aiSettingsDialog() {
     try {
       const list = await aiListModels(p, draft.keys[p], draft.bases[p]);
       dl.innerHTML = ''; for (const m of list) dl.append(el('option', { value: m.id, label: m.name !== m.id ? m.name : null }));
+      draft.lists[p] = list.map(m => m.id).slice(0, 400);
       test.className = 'ai-test ok'; test.textContent = `Доступно моделей: ${list.length}. Начните вводить название в поле «Модель».`;
       if (p === 'openrouter' && (!draft.models[p] || draft.models[p] === 'openrouter/auto')) {
         const pick = list.find(m => /anthropic\/claude-sonnet/.test(m.id));
@@ -643,7 +710,7 @@ async function aiSettingsDialog() {
     testBtn.disabled = true; test.className = 'ai-test'; test.textContent = 'Проверяю…';
     let txt = '';
     try {
-      await aiStream({ messages: [{ role: 'user', content: 'Ответь одним словом: «готово».' }], maxTokens: 2048, override: { provider: p, def: AI_PROVIDERS[p], key: draft.keys[p], model: draft.models[p] || AI_PROVIDERS[p].def, base: (draft.bases[p] || AI_PROVIDERS[p].base).replace(/\/+$/, '') }, on: { text: d => { txt += d; } } });
+      await aiStream({ messages: [{ role: 'user', content: 'Ответь одним словом: «готово».' }], maxTokens: 2048, override: { provider: p, def: AI_PROVIDERS[p], key: draft.keys[p], model: draft.models[p] || AI_PROVIDERS[p].def, effort: 'low', base: (draft.bases[p] || AI_PROVIDERS[p].base).replace(/\/+$/, '') }, on: { text: d => { txt += d; } } });
       test.className = 'ai-test ok'; test.textContent = '✓ Подключение работает' + (txt.trim() ? ': «' + txt.trim().slice(0, 60) + '»' : '');
     } catch (e) { test.className = 'ai-test err'; test.textContent = e.message; }
     testBtn.disabled = false;
@@ -657,6 +724,7 @@ async function aiSettingsDialog() {
     row('Адрес API', baseInp, el('div', { class: 'field-hint', text: 'Меняйте, только если работаете через свой прокси или локальный сервер.' })),
     maxRow,
     row('Дополнительные указания для ИИ', extra),
+    el('label', { class: 'check' }, showTh, el('span', { text: 'Показывать ход рассуждений модели (краткое изложение)' })),
     el('label', { class: 'check' }, remember, el('span', { text: 'Запомнить ключ в этом браузере (иначе — до закрытия вкладки)' })),
     el('div', { style: { display: 'flex', alignItems: 'center', gap: '10px', marginTop: '12px', flexWrap: 'wrap' } }, testBtn, test));
   fill();
@@ -668,7 +736,8 @@ async function aiSettingsDialog() {
   const nc = aiConfig();
   nc.provider = draft.provider; nc.models = draft.models; nc.bases = draft.bases;
   nc.maxTokens = clamp(+maxInp.value || 32000, 1024, 128000);
-  nc.remember = remember.checked; nc.extra = extra.value;
+  nc.remember = remember.checked; nc.extra = extra.value; nc.showThinking = showTh.checked;
+  Object.assign(nc.modelLists, draft.lists);
   aiSaveConfig(nc);
   for (const p of Object.keys(AI_PROVIDERS)) aiSetKey(p, draft.keys[p], nc.remember);
   aiRenderTop();
