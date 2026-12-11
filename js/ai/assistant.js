@@ -47,15 +47,12 @@ const AI_EXAMPLES = [
 
 const ai = { messages: [], busy: false, ctrl: null, chatKey: null, built: false, ctx: null, sending: null, sessionStart: Date.now() };
 
-/* ---------- Сохранение чата (по проекту) ---------- */
-function aiChatKey() { return 'aichat:' + (state.project ? state.project.id : 'global'); }
-async function aiLoadChat() {
-  ai.chatKey = aiChatKey();
-  const d = await IDB.get(ai.chatKey);
-  ai.messages = ((d && d.messages) || []).filter(m => !m.pending);
-  aiRenderMessages();
-}
-const aiSaveChat = debounce(() => { if (ai.chatKey) IDB.set(ai.chatKey, { messages: ai.messages.filter(m => !m.pending).slice(-100).map(m => { const c = Object.assign({}, m); delete c._el; delete c._blocks; return c; }), updated: Date.now() }); }, 400);
+/* ---------- Сохранение чата: история чатов — в chats.js ---------- */
+let aiChatDirty = false;
+const aiSaveChatSoon = debounce(() => { aiChatDirty = false; aiChatPersist(); }, 400);
+/** Отметить, что чат изменился, и сохранить с задержкой; flush — сохранить сразу, если есть что */
+function aiSaveChat() { aiChatDirty = true; aiSaveChatSoon(); }
+aiSaveChat.flush = () => { if (aiChatDirty) aiSaveChatSoon.flush(); };
 function aiOnProjectChange() {
   if (!ai.built) return;
   if (ai.busy) aiStop();
@@ -73,17 +70,17 @@ function aiBuildPanel() {
     pick('aiModelBtn', 'Модель', aiModelMenu),
     pick('aiEffortBtn', 'Уровень мышления: сколько модель размышляет перед ответом', aiEffortMenu),
     el('div', { class: 'flex1' }),
-    el('button', { class: 'icon-btn', type: 'button', title: 'Новый чат', html: icon('plus'), onclick: () => aiNewChat() }),
+    el('button', { class: 'icon-btn', type: 'button', title: 'Новый чат (прежний останется в истории)', html: icon('plus'), onclick: () => aiNewChat() }),
     el('button', { class: 'icon-btn', type: 'button', title: 'Настройки ИИ', html: icon('key'), onclick: () => aiSettingsDialog() }));
   const msgs = el('div', { class: 'ai-msgs', id: 'aiMsgs' });
-  const input = el('textarea', { class: 'ai-input', id: 'aiInput', rows: '1', placeholder: 'Спросите или опишите задачу…', spellcheck: 'true' });
+  const input = el('textarea', { class: 'ai-input', id: 'aiInput', rows: '1', placeholder: ai.mode === 'chat' ? 'Напишите сообщение…' : 'Спросите или опишите задачу…', spellcheck: 'true' });
   const send = el('button', { class: 'ai-send', id: 'aiSend', type: 'button', title: 'Отправить (Enter)', html: icon('send') });
   const composer = el('div', { class: 'ai-composer' },
     el('div', { class: 'ai-ctx', id: 'aiCtx' }),
     el('div', { class: 'ai-quick', id: 'aiQuick' }),
     el('div', { class: 'ai-input-wrap' }, input, send),
     el('div', { class: 'ai-hint', text: 'Enter — отправить · Shift+Enter — новая строка · @ — файл проекта · Ctrl+I — изменить выделенное' }));
-  pane.append(el('div', { class: 'ai' }, top, el('div', { class: 'ai-mem', id: 'aiMem', hidden: true }), msgs, composer));
+  pane.append(el('div', { class: 'ai' + (ai.mode === 'chat' ? ' chat-mode' : '') }, top, el('div', { class: 'ai-bar', id: 'aiBar' }), el('div', { class: 'ai-mem', id: 'aiMem', hidden: true }), msgs, composer));
   const grow = () => { input.style.height = 'auto'; input.style.height = Math.min(200, input.scrollHeight) + 'px'; };
   input.addEventListener('input', grow);
   ai.at = aiAtSetup(input);
@@ -96,7 +93,7 @@ function aiBuildPanel() {
   msgs.addEventListener('click', aiOnMessagesClick);
   ai.built = true;
   ai.ctx = Object.assign({ file: true, selection: true, tabs: false, tree: true, db: true, mem: true }, aiConfig().ctx);
-  aiRenderTop(); aiRenderContext(); memRenderBar();
+  aiRenderTop(); aiRenderBar(); aiRenderContext(); memRenderBar();
   aiLoadChat();
 }
 function aiRenderTop() {
@@ -193,6 +190,7 @@ const tokEst = n => n < 1000 ? n + '' : (n / 1000).toFixed(n < 10000 ? 1 : 0).re
  */
 async function aiBuildContext(question) {
   const parts = [], labels = [], stable = [];
+  if (ai.mode === 'chat') return { text: '', stable: [], labels: [], tokens: 0 };   // обычный чат: без файлов и проекта
   const t = state.active;
   if (ai.ctx.mem && state.project) {
     const mem = await memContext();
@@ -232,7 +230,7 @@ async function aiBuildContext(question) {
     }
   }
   if (ai.ctx.tree && state.project) {
-    const idx = await getFileIndex();
+    const idx = (await getFileIndex()).filter(f => !aiHiddenPath(f.path));
     if (idx.length) {
       stable.push(`Проект «${state.project.name}» (${state.project.kind === 'browser' ? 'хранится в браузере' : 'папка на диске'}), файлы:\n` + idx.slice(0, 400).map(f => '- ' + f.path).join('\n') + (idx.length > 400 ? `\n… и ещё ${idx.length - 400}` : ''));
       labels.push('структура проекта');
@@ -244,8 +242,11 @@ async function aiBuildContext(question) {
     parts.push(dbContextFor(code, question || ''));
     labels.push('схема ' + dbActive().name);
   }
+  // список всех таблиц базы — отдельным устойчивым блоком (меняется реже памяти и структуры)
+  const list = ai.ctx.db && dbHasAny() ? dbTableList() : '';
+  if (list) labels.push('таблицы: ' + fmtNum(dbActive().stats.tables + dbActive().stats.views));
   const text = parts.join('\n\n'), st = stable.join('\n\n');
-  return { text, stable: st, labels, tokens: Math.round((text.length + st.length) / 3.5) };
+  return { text, stable: [list, st].filter(Boolean), labels, tokens: Math.round((text.length + st.length + list.length) / 3.5) };
 }
 /** Можно ли дать ИИ инструменты поиска по схеме */
 function aiDbTools() { return !!(ai.ctx.db && dbHasAny() && aiCurrent().def.proto !== 'gemini'); }
@@ -254,6 +255,7 @@ function aiProjTools() { return !!(state.project && aiCurrent().def.proto !== 'g
 /** Наборы инструментов, доступные ИИ сейчас */
 function aiToolsets() {
   const sets = [];
+  if (ai.mode === 'chat') return sets;
   if (aiDbTools()) sets.push({ tools: DB_TOOLS, run: dbRunTool, label: dbToolLabel, icon: 'database' });
   if (aiProjTools()) {
     sets.push({ tools: PROJECT_TOOLS, run: projRunTool, label: projToolLabel, icon: 'file-code' });
@@ -272,6 +274,7 @@ async function aiRenderContext() {
   const ms = state.project ? await memState() : null;
   if (token !== ai.ctxToken) return;
   const box = $('#aiCtx'), quick = $('#aiQuick');
+  if (ai.mode === 'chat') { box.innerHTML = ''; quick.innerHTML = ''; return; }
   const t = state.active;
   const sel = t && editor && editor.getModel() === t.model ? editor.getSelection() : null;
   box.innerHTML = '';
@@ -306,11 +309,15 @@ function aiAdaptPrompt(prompt) {
 
 /* ---------- Отправка ---------- */
 function aiSystemPrompt() {
+  if (ai.mode === 'chat') {
+    const extra = (aiConfig().extra || '').trim();
+    return AI_CHAT_SYSTEM + (extra ? '\n\nДополнительные указания пользователя:\n' + extra : '');
+  }
   let s = AI_SYSTEM;
   s += '\n\n' + (aiProjTools() ? AI_FILES_TOOLS + '\n- Документацию из docs/ читай по необходимости, не угадывай содержимое.' : AI_FILES_BLOCKS);
   if (ai.ctx.mem && state.project) s += '\n\nВ конце системной подсказки может быть «Память проекта»: инструкция (AI.md и подобные) — следуй ей; журнал решений — не меняй принятые решения без явной просьбы; буфер — текущее состояние работы; глоссарий — используй эти термины и имена.';
   if (ai.ctx.db && dbHasAny()) {
-    s += `\n\nУ пользователя загружена схема базы данных MS SQL Server (${dbSummary()}). Пиши запросы только по реальным таблицам и столбцам этой схемы и не придумывай имена.`;
+    s += `\n\nУ пользователя загружена схема базы данных MS SQL Server (${dbSummary()}). Ниже в системной подсказке — список всех таблиц и представлений с описаниями и заметками пользователя. Пиши запросы только по реальным таблицам и столбцам этой схемы и не придумывай имена.`;
     if (aiDbTools()) s += ' Если точных имён нет в присланном фрагменте — сначала найди их инструментами: search_schema (поиск по словам, имена обычно английские), describe_tables (столбцы, типы, ключи, связи), list_objects. Ищи несколькими словами сразу и смотри связи через внешние ключи, прежде чем писать JOIN.';
     s += ' Учитывай размер таблиц: для больших таблиц избегай SELECT * без условий и предлагай фильтры по ключам и датам.';
   }
@@ -436,13 +443,6 @@ async function aiRun({ cont = false } = {}) {
 }
 function aiContinue() { if (!ai.busy) aiRun({ cont: true }); }
 function aiStop() { if (ai.ctrl) ai.ctrl.abort(); }
-function aiNewChat() {
-  if (ai.busy) aiStop();
-  ai.messages = [];
-  ai.sessionStart = Date.now();
-  aiRenderMessages(); aiSaveChat();
-  const i = $('#aiInput'); if (i) i.focus();
-}
 function aiRegenerate() {
   if (ai.busy) return;
   while (ai.messages.length && ai.messages[ai.messages.length - 1].role === 'assistant') ai.messages.pop();
@@ -534,9 +534,10 @@ function aiHelloView() {
     box.append(el('div', { class: 'ai-setup' }, sel, key, hint, el('div', { style: { display: 'flex', gap: '6px' } }, go, el('button', { class: 'btn', type: 'button', text: 'Подробнее…', onclick: () => aiSettingsDialog() }))));
     return box;
   }
-  box.append(el('div', { text: 'Спросите что угодно о коде. Я вижу открытый файл, а в проекте сам читаю и правлю нужные файлы — даже закрытые. Файл можно назвать в вопросе или выбрать через «@». Изменения применяются после просмотра.' }));
+  if (ai.mode === 'chat') box.append(el('div', { text: 'Обычный чат: вопросы, идеи, тексты, обсуждение задач — без файлов и кода. Когда дойдёт до разработки, нажмите «В разработку»: разговор переедет в проект, и ИИ заполнит по нему память проекта.' }));
+  else box.append(el('div', { text: 'Спросите что угодно о коде. Я вижу открытый файл, а в проекте сам читаю и правлю нужные файлы — даже закрытые. Файл можно назвать в вопросе или выбрать через «@». Изменения применяются после просмотра.' }));
   const ex = el('div', { class: 'ai-examples' });
-  for (const e of AI_EXAMPLES) ex.append(el('button', { class: 'ai-example', type: 'button', text: e, onclick: () => { const i = $('#aiInput'); i.value = e; i.focus(); i.dispatchEvent(new Event('input')); } }));
+  for (const e of ai.mode === 'chat' ? AI_CHAT_EXAMPLES : AI_EXAMPLES) ex.append(el('button', { class: 'ai-example', type: 'button', text: e, onclick: () => { const i = $('#aiInput'); i.value = e; i.focus(); i.dispatchEvent(new Event('input')); } }));
   box.append(ex);
   return box;
 }
@@ -591,6 +592,7 @@ function aiRenderMessages(toBottom = true) {
   const box = $('#aiMsgs');
   if (!box) return;
   box.innerHTML = '';
+  aiRenderBar();
   if (!ai.messages.length) { box.append(aiHelloView()); aiRenderTop(); return; }
   ai.messages.forEach((m, i) => { const v = aiMsgView(m, i === ai.messages.length - 1); v._msg = m; m._el = v; box.append(v); });
   if (toBottom) box.scrollTop = box.scrollHeight;

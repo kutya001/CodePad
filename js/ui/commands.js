@@ -198,6 +198,7 @@ cmd('sqlUpper', 'SQL: Ключевые слова в ВЕРХНИЙ регист
 cmd('sqlLower', 'SQL: Ключевые слова в нижний регистр', () => transformSelOrAll(t => sqlChangeCase(t, false), 'sql-lower'), { needsTab: true });
 cmd('sqlCheck', 'SQL: Проверить', () => showCheckResult(), { needsTab: true });
 cmd('dbSchema', 'SQL: Схема базы данных…', () => dbDialog());
+cmd('dbExplore', 'SQL: Обозреватель схемы — граф и ERD', () => dbExplorer());
 cmd('sqlFromVba', 'SQL: Извлечь SQL из VBA-кода', () => {
   transformSelOrAll(t => { const r = vbaToSql(t); if (r == null) { toast('В тексте не найдено строк VBA вида "…"', 'warn'); return null; } return r; }, 'vba2sql');
 }, { needsTab: true });
@@ -445,6 +446,11 @@ cmd('aiNewChat', 'ИИ: Новый чат', () => { aiOpenPanel(); aiNewChat(); 
 cmd('memSetup', 'ИИ: Память проекта…', () => memSetupDialog());
 cmd('memClose', 'ИИ: Закрыть сессию и обновить буфер', () => memCloseSession());
 cmd('memDecision', 'ИИ: Записать решение в журнал', () => memAddDecision());
+cmd('aiChats', 'ИИ: История чатов…', () => { aiOpenPanel({ focus: false }); aiChatsDialog(); });
+cmd('aiChatMode', 'ИИ: Обычный чат (без кода)', () => { aiOpenPanel(); aiSetMode('chat'); });
+cmd('aiDevMode', 'ИИ: Разработка (с проектом и кодом)', () => { aiOpenPanel(); aiSetMode('dev'); });
+cmd('aiWide', 'ИИ: Чат на всё окно', () => aiToggleWide());
+cmd('memMigrate', 'ИИ: Перенести память в папку AI', () => memMigrate());
 
 /* ---------- Наборы инструментов по типам ---------- */
 const VIEW_SEGMENT = full => ({

@@ -179,31 +179,153 @@ function dbIndex(m) {
   return m;
 }
 
-/* ---------- Хранение ---------- */
-async function dbSaveModel(m) {
-  const plain = { name: m.name, loaded: m.loaded, objects: m.objects.map(o => ({ s: o.s, n: o.n, t: o.t, d: o.d, rows: o.rows, cols: o.cols })) };
-  await IDB.put('dbschema:' + m.name, plain);
-  const list = LS.get('dbList', []).filter(x => x !== m.name);
-  list.push(m.name); LS.set('dbList', list);
-  dbState.dbs.set(m.name, dbIndex(plain));
+/* ---------- Хранение ----------
+   В браузере (IndexedDB) или в проекте: AI/db/<база>.json и заметки AI/db/<база>.notes.json.
+   Пока проект открыт, его схемы подключаются сами и заменяют одноимённые браузерные. */
+const DB_DIR = 'AI/db';
+const dbSafe = name => String(name).replace(/[\\/:*?"<>|]/g, '_').trim() || 'База';
+const dbProjPath = name => DB_DIR + '/' + dbSafe(name) + '.json';
+const dbNotesPath = name => DB_DIR + '/' + dbSafe(name) + '.notes.json';
+function dbPlain(m) {
+  return {
+    format: 'codepad-db-schema', version: 1, name: m.name, loaded: m.loaded,
+    objects: m.objects.map(o => ({ s: o.s, n: o.n, t: o.t, d: o.d, rows: o.rows, cols: o.cols.map(c => { const x = Object.assign({}, c); delete x.note; return x; }) })),
+  };
+}
+const dbActiveKey = () => state.project ? 'dbActive:' + state.project.id : 'dbActive';
+/** Сохранить схему: в проект (project: true, нужен открытый проект) или в браузер */
+async function dbSaveModel(m, { project = false } = {}) {
+  const plain = dbPlain(m);
+  if (project && state.project) {
+    const path = dbProjPath(m.name);
+    await writeFileAt(state.project.handle, path, encodeText(JSON.stringify(plain), 'utf-8').bytes);
+    await treeAfterWrite(path);
+    plain.src = 'project'; plain.pid = state.project.id;
+  } else {
+    await IDB.put('dbschema:' + m.name, plain);
+    const list = LS.get('dbList', []).filter(x => x !== m.name);
+    list.push(m.name); LS.set('dbList', list);
+    plain.src = 'browser';
+  }
+  dbIndex(plain);
+  await dbLoadNotes(plain);
+  dbState.dbs.set(m.name, plain);
   if (!dbState.active || !dbState.dbs.has(dbState.active)) dbSetActive(m.name);
   dbState.ver++;
+  return plain;
+}
+/** Перенести схему из браузера в проект (вместе с заметками) */
+async function dbCopyToProject(m) {
+  const notes = m.notes || {};
+  const pm = await dbSaveModel(m, { project: true });
+  if (Object.keys(notes).length && !Object.keys(pm.notes).length) { pm.notes = notes; dbApplyNotes(pm); await dbSaveNotes(pm); }
+  return pm;
 }
 async function dbRemove(name) {
-  await IDB.del('dbschema:' + name);
-  LS.set('dbList', LS.get('dbList', []).filter(x => x !== name));
+  const m = dbState.dbs.get(name);
+  if (m && m.src === 'project') {
+    if (state.project && state.project.id === m.pid) for (const path of [dbProjPath(name), dbNotesPath(name)]) {
+      try { const segs = path.split('/'); await (await resolveDirHandle(segs.slice(0, -1).join('/'))).removeEntry(segs[segs.length - 1]); } catch { }
+    }
+    state.fileIndex = null; refreshTreeSoon();
+  } else {
+    await IDB.del('dbschema:' + name); await IDB.del('dbnotes:' + name);
+    LS.set('dbList', LS.get('dbList', []).filter(x => x !== name));
+  }
   dbState.dbs.delete(name);
-  if (dbState.active === name) dbSetActive(dbState.dbs.keys().next().value || null);
+  // одноимённая браузерная схема снова видна
+  if (m && m.src === 'project' && LS.get('dbList', []).includes(name)) {
+    const p = await IDB.get('dbschema:' + name);
+    if (p) { p.src = 'browser'; dbIndex(p); await dbLoadNotes(p); dbState.dbs.set(name, p); }
+  }
+  if (dbState.active === name && !dbState.dbs.has(name)) dbSetActive(dbState.dbs.keys().next().value || null);
   dbState.ver++;
 }
-function dbSetActive(name) { dbState.active = name; LS.set('dbActive', name); dbState.ver++; }
+function dbSetActive(name) { dbState.active = name; LS.set(dbActiveKey(), name); dbState.ver++; }
 async function dbLoadAll() {
   for (const name of LS.get('dbList', [])) {
-    try { const p = await IDB.get('dbschema:' + name); if (p) dbState.dbs.set(name, dbIndex(p)); } catch (e) { console.warn('schema', name, e); }
+    if (dbState.dbs.has(name)) continue;
+    try { const p = await IDB.get('dbschema:' + name); if (p) { p.src = 'browser'; dbIndex(p); await dbLoadNotes(p); dbState.dbs.set(name, p); } } catch (e) { console.warn('schema', name, e); }
   }
   if (dbState.active && !dbState.dbs.has(dbState.active)) dbState.active = null;
   if (!dbState.active && dbState.dbs.size) dbState.active = dbState.dbs.keys().next().value;
   dbState.ver++;
+}
+/** Проект открыт или закрыт: подключить его схемы из AI/db/ и убрать схемы прежнего проекта */
+async function dbOnProjectChange() {
+  for (const [k, m] of [...dbState.dbs]) if (m.src === 'project') dbState.dbs.delete(k);
+  await dbLoadAll();
+  if (state.project) {
+    const pid = state.project.id;
+    let dir = null;
+    try { dir = await resolveDirHandle(DB_DIR); } catch { }
+    if (dir) for await (const [name, h] of dir.entries()) {
+      if (h.kind !== 'file' || !/\.json$/i.test(name) || /\.notes\.json$/i.test(name)) continue;
+      try {
+        const f = await h.getFile();
+        const p = JSON.parse(bytesToText(new Uint8Array(await f.arrayBuffer()), name));
+        if (!p || !Array.isArray(p.objects) || !p.name) continue;
+        if (!state.project || state.project.id !== pid) return;
+        p.src = 'project'; p.pid = pid;
+        dbIndex(p); await dbLoadNotes(p);
+        dbState.dbs.set(p.name, p);
+      } catch (e) { console.warn('schema', name, e); }
+    }
+  }
+  let act = LS.get(dbActiveKey(), null);
+  if (!act || !dbState.dbs.has(act)) { const pm = [...dbState.dbs.values()].find(m => m.src === 'project'); act = pm ? pm.name : LS.get('dbActive', null); }
+  if (!act || !dbState.dbs.has(act)) act = dbState.dbs.keys().next().value || null;
+  dbState.active = act; dbState.ver++;
+  if (typeof dbChanged === 'function') dbChanged();
+}
+
+/* ---------- Заметки к таблицам и столбцам ---------- */
+// notes: { 'dbo.Accounts': { t: 'заметка к таблице', c: { Balance: 'заметка к столбцу' } } }
+function dbApplyNotes(m) {
+  const byKey = new Map();
+  for (const [k, v] of Object.entries(m.notes || {})) byKey.set(k.toLowerCase(), v);
+  for (const o of m.objects) {
+    const e = byKey.get(o.key);
+    o.note = (e && e.t) || null;
+    const cn = new Map(Object.entries((e && e.c) || {}).map(([k, v]) => [k.toLowerCase(), v]));
+    for (const c of o.cols) { const v = cn.get(c.n.toLowerCase()); if (v) c.note = v; else delete c.note; }
+  }
+}
+async function dbLoadNotes(m) {
+  let notes = {};
+  try {
+    if (m.src === 'project') { const t = state.project && state.project.id === m.pid ? await readProjectText(dbNotesPath(m.name)) : null; if (t) notes = JSON.parse(t).notes || {}; }
+    else notes = (await IDB.get('dbnotes:' + m.name)) || {};
+  } catch (e) { console.warn('notes', e); }
+  m.notes = notes;
+  if (m.byKey) dbApplyNotes(m);
+}
+async function dbSaveNotes(m) {
+  if (m.src === 'project') {
+    if (!state.project || state.project.id !== m.pid) return;
+    const path = dbNotesPath(m.name);
+    const isNew = !(await projectFileExists(path));
+    await writeFileAt(state.project.handle, path, encodeText(JSON.stringify({ format: 'codepad-db-notes', version: 1, db: m.name, notes: m.notes }, null, 1), 'utf-8').bytes);
+    if (isNew) await treeAfterWrite(path);
+  } else await IDB.set('dbnotes:' + m.name, m.notes);
+}
+const dbSaveNotesSoon = debounce(m => dbSaveNotes(m), 600);
+/** Заметка к таблице (col = null) или к столбцу; пустой текст — убрать */
+function dbSetNote(m, o, col, text) {
+  text = String(text || '').trim();
+  m.notes = m.notes || {};
+  const k = Object.keys(m.notes).find(x => x.toLowerCase() === o.key) || dbFullName(o);
+  const e = m.notes[k] || (m.notes[k] = {});
+  if (col) {
+    e.c = e.c || {};
+    const ck = Object.keys(e.c).find(x => x.toLowerCase() === col.toLowerCase()) || col;
+    if (text) e.c[ck] = text; else delete e.c[ck];
+    if (!Object.keys(e.c).length) delete e.c;
+  } else if (text) e.t = text; else delete e.t;
+  if (!e.t && !e.c) delete m.notes[k];
+  dbApplyNotes(m);
+  dbState.ver++;
+  dbSaveNotesSoon(m);
 }
 const dbHasAny = () => dbState.dbs.size > 0;
 function dbActive() { return dbState.dbs.get(dbState.active) || dbState.dbs.values().next().value || null; }
@@ -396,6 +518,7 @@ function dbObjLine(o) {
   const parts = [`${dbs1(o)}${dbFullName(o)} — ${DB_KIND[o.t] || o.t}`];
   if (o.rows != null) parts.push(`~${dbRowsStr(o.rows)} строк`);
   if (o.d) parts.push(o.d);
+  if (o.note) parts.push('заметка: ' + o.note);
   return parts.join(', ');
 }
 const dbs1 = o => dbState.dbs.size > 1 ? o.db + '.' : '';
@@ -406,6 +529,7 @@ function dbColLine(c) {
   if (c.idn) s += ' IDENTITY';
   if (c.fk) s += ' → ' + c.fk;
   if (c.d) s += ' — ' + c.d;
+  if (c.note) s += (c.d ? '; ' : ' — ') + 'заметка: ' + c.note;
   return s;
 }
 function dbDescribe(o, { maxCols = 150 } = {}) {
@@ -515,4 +639,36 @@ function dbContextFor(code, question, { budget = 24000 } = {}) {
     for (const h of hits) { const t = dbObjLine(h.o) + (h.cols.length ? ` [столбцы: ${h.cols.join(', ')}]` : ''); if (size + t.length > budget) break; out.push(t); size += t.length; }
   }
   return out.join('\n');
+}
+
+/* ---------- Список всех таблиц для ИИ ----------
+   Компактно, по схемам: имя, [V] у представлений, описание и заметка. ИИ получает его в каждом запросе
+   (у Claude — из кэша), а столбцы нужных таблиц смотрит инструментами. */
+function dbTableList({ budget = 240000 } = {}) {
+  const m = dbActive();
+  if (!m) return '';
+  const objs = m.objects.filter(o => o.t === 'U' || o.t === 'V').sort((a, b) => a.s.localeCompare(b.s) || a.n.localeCompare(b.n));
+  const head = `Схема базы данных «${m.name}» (MS SQL Server): таблиц ${m.stats.tables}, представлений ${m.stats.views}, процедур ${m.stats.procs}, функций ${m.stats.funcs}.` +
+    (dbState.dbs.size > 1 ? ` Другие загруженные базы: ${[...dbState.dbs.keys()].filter(k => k !== m.name).join(', ')}.` : '') +
+    `\nВсе таблицы и представления по схемам ([V] — представление; после «—» описание или заметка пользователя). Столбцы, ключи и связи смотри инструментом describe_tables, поиск по словам — search_schema.`;
+  const desc = (o, max) => [o.d, o.note].filter(Boolean).join('; ').replace(/\s+/g, ' ').slice(0, max);
+  const build = max => {
+    let cur = null;
+    const lines = [];
+    for (const o of objs) {
+      if (o.s !== cur) { cur = o.s; lines.push(`[${o.s}]`); }
+      const d = max ? desc(o, max) : '';
+      lines.push(o.n + (o.t === 'V' ? ' [V]' : '') + (d ? ' — ' + d : ''));
+    }
+    return lines.join('\n');
+  };
+  let body = build(200);
+  if (body.length > budget) body = build(60);
+  if (body.length > budget) body = build(0);
+  if (body.length > budget) {
+    const cut = body.lastIndexOf('\n', budget);
+    const rest = body.slice(cut).split('\n').filter(l => l && !l.startsWith('[')).length;
+    body = body.slice(0, cut) + `\n… и ещё ${rest} — ищи их инструментом search_schema`;
+  }
+  return head + '\n' + body;
 }

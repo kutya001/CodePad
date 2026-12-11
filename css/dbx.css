@@ -1,0 +1,94 @@
+/* ============================================================
+   Обозреватель схемы БД: граф и ERD
+   ============================================================ */
+.dbx { position: fixed; inset: 0; z-index: 700; display: flex; flex-direction: column; background: var(--bg); color: var(--text); }
+.dbx[hidden] { display: none; }
+.dbx-head { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); background: var(--panel); flex: none; flex-wrap: wrap; }
+.dbx-title { display: inline-flex; align-items: center; gap: 6px; color: var(--c-sql); }
+.dbx-title b { color: var(--text); }
+.dbx-title .ic { width: 16px; height: 16px; }
+.dbx-db { font-weight: 600; }
+.dbx-stat { color: var(--muted); font-size: 12px; }
+.dbx-sel { height: 28px; padding: 0 6px; width: auto; min-width: 0; }
+.dbx-head .segment { --tc: var(--c-sql); }
+.dbx-body { flex: 1; display: flex; min-height: 0; }
+
+/* список таблиц */
+.dbx-side { width: 300px; flex: none; display: flex; flex-direction: column; gap: 6px; padding: 10px; border-right: 1px solid var(--border); background: var(--panel); min-height: 0; }
+.dbx-filters { display: flex; gap: 6px; }
+.dbx-filters select { flex: 1; min-width: 0; }
+.dbx-check { font-size: 12px; }
+.dbx-count { font-size: 11.5px; color: var(--muted); }
+.dbx-list { flex: 1; overflow: auto; margin: 0 -4px; padding: 0 4px; }
+.dbx-item { padding: 5px 8px; border-radius: 6px; cursor: pointer; }
+.dbx-item:hover { background: var(--hover); }
+.dbx-item.sel { background: color-mix(in srgb, var(--c-sql) 18%, transparent); }
+.dbx-item-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.dbx-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 12.5px var(--font-mono); }
+.dbx-name i { font-style: normal; color: var(--muted); }
+.dbx-item.view .dbx-name { color: var(--c-css); }
+.dbx-badge { flex: none; font-size: 10.5px; color: var(--muted); }
+.dbx-badge.note .ic { width: 12px; height: 12px; color: var(--c-md); }
+.dbx-desc { font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 1px; }
+
+/* холст */
+.dbx-canvas { flex: 1; min-width: 0; position: relative; background: var(--editor-bg); }
+.dbx-graph, .dbx-erd { position: absolute; inset: 0; }
+.dbx-graph[hidden], .dbx-erd[hidden] { display: none; }
+.dbx-empty { position: absolute; inset: 0; display: grid; place-items: center; padding: 40px; text-align: center; color: var(--muted); }
+.dbx-empty[hidden] { display: none; }
+div.vis-tooltip { font: 12px var(--font-ui) !important; white-space: pre-line !important; background: var(--panel) !important; color: var(--text) !important; border: 1px solid var(--border2) !important; border-radius: 6px !important; box-shadow: var(--shadow-sm) !important; padding: 6px 8px !important; max-width: 360px; }
+
+/* карточка таблицы */
+.dbx-info { width: 340px; flex: none; overflow: auto; padding: 12px; border-left: 1px solid var(--border); background: var(--panel); display: flex; flex-direction: column; gap: 4px; }
+.dbx-info-head { display: flex; align-items: center; gap: 8px; }
+.dbx-info-head b { font: 600 14px var(--font-mono); word-break: break-all; }
+.dbx-kind { font: 700 10px/1 var(--font-ui); padding: 3px 6px; border-radius: 4px; background: var(--c-sql); color: #fff; }
+.dbx-meta { font-size: 12px; color: var(--muted); }
+.dbx-d { font-size: 12.5px; color: var(--text2); margin-top: 4px; }
+.dbx-note { resize: vertical; min-height: 54px; font-size: 12.5px; }
+.dbx-btns { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0 2px; }
+.dbx-cols { display: flex; flex-direction: column; border: 1px solid var(--border); border-radius: 7px; overflow: hidden; }
+.dbx-col { display: flex; gap: 6px; padding: 4px 8px; border-top: 1px solid var(--border); cursor: pointer; font-size: 12px; }
+.dbx-col:first-child { border-top: 0; }
+.dbx-col:hover { background: var(--hover); }
+.dbx-col.sel { background: color-mix(in srgb, var(--c-sql) 12%, transparent); }
+.dbx-key { width: 14px; flex: none; color: var(--c-json); }
+.dbx-key .ic { width: 13px; height: 13px; }
+.dbx-col-main { flex: 1; min-width: 0; }
+.dbx-col-main b { font: 600 12px var(--font-mono); }
+.dbx-col-main code { font: 11.5px var(--font-mono); color: var(--muted); }
+.dbx-col-sub { font-size: 11.5px; color: var(--muted); }
+.dbx-col-sub.note { color: var(--c-md); }
+.dbx-col-main input { margin-top: 4px; height: 26px; font-size: 12px; }
+.dbx-rel { display: flex; flex-direction: column; gap: 2px; font-size: 12px; }
+.dbx-rel code { font: 11.5px var(--font-mono); color: var(--muted); }
+.dbx-link { border: 0; background: none; padding: 0; color: var(--accent); cursor: pointer; font: 12px var(--font-mono); }
+.dbx-link:hover { text-decoration: underline; }
+
+/* ERD */
+.erd-svg { display: block; cursor: grab; user-select: none; }
+.erd-svg:active { cursor: grabbing; }
+.erd-svg text { font-family: var(--font-ui); font-size: 12px; }
+.erd-box { fill: var(--panel); stroke: var(--border2); stroke-width: 1; }
+.erd-card.sel .erd-box { stroke: var(--accent); stroke-width: 2; }
+.erd-card.noted .erd-box { stroke-dasharray: none; }
+.erd-card.view .erd-box { stroke-dasharray: 5 3; }
+.erd-head { cursor: move; }
+.erd-title { fill: #fff; font-weight: 700; pointer-events: none; }
+[data-theme="dark"] .erd-title { fill: #0f1114; }
+.erd-row { cursor: pointer; }
+.erd-row-bg { fill: transparent; }
+.erd-row:hover .erd-row-bg { fill: var(--hover); }
+.erd-row.hit .erd-row-bg { fill: color-mix(in srgb, var(--accent) 22%, transparent); }
+.erd-col { fill: var(--text); font-family: var(--font-mono) !important; font-size: 11.5px !important; }
+.erd-row.pk .erd-col { font-weight: 700; }
+.erd-type { fill: var(--muted); font-family: var(--font-mono) !important; font-size: 10.5px !important; }
+.erd-mark { font-size: 10px !important; fill: var(--c-json); }
+.erd-more { fill: var(--muted); font-style: italic; font-size: 11px !important; }
+.erd-edge { fill: none; stroke: var(--muted); stroke-width: 1.4; opacity: .75; transition: opacity .12s; }
+.erd-svg.focused .erd-edge { opacity: .18; }
+.erd-edge.out { stroke: #ff4f8b; stroke-width: 2.2; opacity: 1 !important; filter: drop-shadow(0 0 3px #ff4f8b88); }
+.erd-edge.in { stroke: #2fb8ff; stroke-width: 2.2; opacity: 1 !important; filter: drop-shadow(0 0 3px #2fb8ff88); }
+
+@media (max-width: 1100px) { .dbx-info { width: 280px; } .dbx-side { width: 240px; } }

@@ -8,11 +8,11 @@ function projectNameFree(name, existing) {
   for (let i = 2; ; i++) if (!used.has((name + ' ' + i).toLowerCase())) return name + ' ' + i;
 }
 
-async function newProjectDialog(preTemplate = 'web') {
+async function newProjectDialog(preTemplate = 'web', { name = null, memory = null, after = null } = {}) {
   const existing = await VFS.list();
   let tplId = preTemplate, where = 'browser';
   const nameInp = el('input', { class: 'cp-input', type: 'text', spellcheck: 'false', autocomplete: 'off' });
-  nameInp.value = projectNameFree('Мой проект', existing);
+  nameInp.value = projectNameFree(name || 'Мой проект', existing);
   const err = el('div', { class: 'field-err' });
   const grid = el('div', { class: 'tpl-grid' });
   const renderTpl = () => {
@@ -37,12 +37,12 @@ async function newProjectDialog(preTemplate = 'web') {
   const locRow = el('div', { class: 'loc-row' },
     loc('browser', 'В браузере', 'Хранится здесь, без доступа к диску. Можно скачать ZIP.'),
     loc('disk', 'В папке на компьютере', hasFS ? 'Выберите место — внутри появится папка проекта.' : 'Нужен Chrome или Edge', !hasFS));
-  const memCb = el('input', { type: 'checkbox', checked: LS.get('newProjMemory', true) || null });
+  const memCb = el('input', { type: 'checkbox', checked: (memory != null ? memory : LS.get('newProjMemory', true)) || null });
   const body = el('div', null,
     el('label', { class: 'field-label', text: 'Название проекта' }), nameInp, err,
     el('label', { class: 'field-label', text: 'Шаблон' }), grid,
     el('label', { class: 'field-label', text: 'Где хранить' }), locRow,
-    el('label', { class: 'check', style: { marginTop: '12px' } }, memCb, el('span', { text: 'Память проекта для ИИ — AI.md и папка memory/ (буфер, решения, глоссарий, план)' })));
+    el('label', { class: 'check', style: { marginTop: '12px' } }, memCb, el('span', { text: 'Память проекта для ИИ — папка AI/ (инструкция, буфер, решения, глоссарий, план)' })));
   const res = await openModal({
     title: 'Новый проект', width: 640, body, autofocus: false,
     onOpen: () => setTimeout(() => { nameInp.focus(); nameInp.select(); }, 40),
@@ -56,7 +56,10 @@ async function newProjectDialog(preTemplate = 'web') {
       }
     }]
   });
-  if (res) await createProject(res.name, PROJECT_TEMPLATES.find(t => t.id === res.tplId), res.where, { memory: res.memory });
+  if (!res) return;
+  const pid = state.project && state.project.id;
+  await createProject(res.name, PROJECT_TEMPLATES.find(t => t.id === res.tplId), res.where, { memory: res.memory });
+  if (after && state.project && state.project.id !== pid) await after();
 }
 
 async function createProject(name, tpl, where = 'browser', { memory = false } = {}) {

@@ -160,13 +160,13 @@ async function openProject(handle, { restore = true } = {}) {
   LS.set('lastProject', entry.id);
   if (restore && entry.session) await restoreSession(entry.session);
   updateTitle(); renderWelcome();
-  aiOnProjectChange(); gitOnProjectChange();
+  aiOnProjectChange(); gitOnProjectChange(); dbOnProjectChange();
   setTimeout(() => indexProjectSql(), 400);
   toast(`Проект «${handle.name}» открыт`, 'ok', 1800);
 }
 async function closeProject() {
   if (!state.project) return true;
-  saveSessionSoon.flush();
+  saveSessionSoon.flush(); aiSaveChat.flush();
   const pid = state.project.id;
   for (const t of state.tabs.filter(t => t.projectId === pid)) if (!(await closeTab(t))) return false;
   for (const url of imgUrlCache.values()) URL.revokeObjectURL(url);
@@ -174,7 +174,7 @@ async function closeProject() {
   state.project = null; state.fileIndex = null; state.sqlNames = null; state.webPage = null;
   LS.set('lastProject', null);
   renderTree(); updateTitle(); renderWelcome();
-  aiOnProjectChange(); gitOnProjectChange();
+  aiOnProjectChange(); gitOnProjectChange(); dbOnProjectChange();
   return true;
 }
 async function autoReopenProject() {
@@ -267,6 +267,7 @@ async function onTreeClick(node) {
     renderTree(); saveSessionSoon();
     return;
   }
+  if (/^AI\/chats\/[^/]+\.json$/i.test(node.path)) { await aiOpenChatFile(node.path); return; }   // чат ИИ — в панели чата
   await openFileHandle(node.handle, { path: node.path });
 }
 const refreshTreeSoon = debounce(async () => { if (state.project) await refreshTree(); }, 300);

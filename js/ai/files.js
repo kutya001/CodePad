@@ -63,6 +63,7 @@ async function editRunTool(name, input) {
   input = input || {};
   if (!state.project) return 'Проект не открыт — изменения можно предложить только блоком кода в ответе.';
   const raw = String(input.path || '').trim();
+  if (aiHiddenPath(raw.replace(/^\.?\//, ''))) return 'Папки AI/chats и AI/db ведёт CodePad — менять их файлы инструментами нельзя.';
   const path = normalizePath(raw.replace(/^\.?\//, ''));
   if (!path || raw.split(/[\\/]/).includes('..')) return 'Укажите путь файла от корня проекта (без «..»).';
   if (BINARY_EXT.has(extOf(path))) return `«${path}» — двоичный файл, менять его как текст нельзя.`;
@@ -138,7 +139,7 @@ const AI_MENTION_MAX = 6, AI_MENTION_FILE = 60000, AI_MENTION_TOTAL = 160000;
 /** Файлы проекта, названные в тексте: @путь, путь или имя файла с расширением */
 async function aiMentionedFiles(question, skip = new Set()) {
   if (!state.project || !question) return [];
-  const idx = (await getFileIndex()).filter(f => !BINARY_EXT.has(extOf(f.name)));
+  const idx = (await getFileIndex()).filter(f => !BINARY_EXT.has(extOf(f.name)) && !aiHiddenPath(f.path));
   const q = question.toLowerCase();
   const before = c => !c || c === '@' || !/[\w./\\-]/.test(c);
   const after = (i) => { const c = q[i]; return !c || (c === '.' ? !/\w/.test(q[i + 1] || '') : !/[\w/\\-]/.test(c)); };
@@ -192,7 +193,7 @@ function aiAtSetup(input) {
     const idx = await getFileIndex();
     if (my !== seq) return;
     const score = f => { const n = f.name.toLowerCase(), p = f.path.toLowerCase(); return !q ? 0 : n.startsWith(q) ? 0 : n.includes(q) ? 1 : p.includes(q) ? 2 : 9; };
-    items = idx.filter(f => !BINARY_EXT.has(extOf(f.name)) && score(f) < 9)
+    items = idx.filter(f => !BINARY_EXT.has(extOf(f.name)) && !aiHiddenPath(f.path) && score(f) < 9)
       .sort((a, b) => score(a) - score(b) || a.path.length - b.path.length || a.path.localeCompare(b.path)).slice(0, 8);
     if (!items.length) { close(); return; }
     start = pos - m[2].length - 1;

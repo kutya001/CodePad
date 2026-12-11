@@ -6,6 +6,8 @@ function applyLayout() {
   const root = document.documentElement;
   root.style.setProperty('--sb-w', settings.sidebarW + 'px');
   root.style.setProperty('--rp-w', settings.rightW + 'px');
+  // чат на всё окно — только пока открыта панель ИИ
+  if (!settings.rightPanel || settings.rightTab !== 'ai') document.body.classList.remove('ai-wide');
   $('#sidebar').hidden = !settings.sidebar; $('#splitLeft').hidden = !settings.sidebar;
   $('#rightPanel').hidden = !settings.rightPanel; $('#splitRight').hidden = !settings.rightPanel;
   if (settings.rightPanel) {

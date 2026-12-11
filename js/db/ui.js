@@ -15,14 +15,20 @@ async function dbDialog() {
       const radio = el('input', { type: 'radio', name: 'dbact', checked: m.name === dbState.active || null, title: 'Основная база: имена без указания базы ищутся в ней' });
       radio.addEventListener('change', () => { dbSetActive(m.name); dbChanged(); });
       const del = el('button', { class: 'icon-btn', type: 'button', title: 'Убрать схему', html: icon('trash') });
-      del.addEventListener('click', async () => { if (!(await confirmDialog('Убрать схему', `Убрать схему базы «${m.name}» из CodePad? Саму базу это не затрагивает.`, { okLabel: 'Убрать', danger: true }))) return; await dbRemove(m.name); renderList(); dbChanged(); });
+      del.addEventListener('click', async () => { if (!(await confirmDialog('Убрать схему', m.src === 'project' ? `Удалить схему «${m.name}» и заметки к ней из проекта (${DB_DIR}/)? Саму базу это не затрагивает.` : `Убрать схему базы «${m.name}» из CodePad? Саму базу это не затрагивает.`, { okLabel: 'Убрать', danger: true }))) return; await dbRemove(m.name); renderList(); dbChanged(); });
+      const toProj = m.src !== 'project' && state.project ? el('button', { class: 'btn btn-xs', type: 'button', title: `Сохранить схему в проект «${state.project.name}» (${dbProjPath(m.name)}) вместе с заметками`, html: icon('folder') + '<span>В проект</span>' }) : null;
+      if (toProj) toProj.addEventListener('click', async e => { e.preventDefault(); try { await dbCopyToProject(m); renderList(); dbChanged(); toast('Схема сохранена в проект: ' + dbProjPath(m.name), 'ok', 2500); } catch (err) { toast(err.message, 'error'); } });
+      const where = m.src === 'project' ? `в проекте: ${dbProjPath(m.name)}` : 'в браузере';
+      const notes = Object.keys(m.notes || {}).length;
       listBox.append(el('label', { class: 'db-row' }, radio, el('span', { class: 'ol-ic', html: icon('database') }),
-        el('div', { class: 'db-main' }, el('b', { text: m.name }), el('span', { text: `таблиц ${fmtNum(s.tables)}, представлений ${fmtNum(s.views)}, столбцов ${fmtNum(s.cols)}, процедур ${fmtNum(s.procs)}, функций ${fmtNum(s.funcs)} · загружено ${fmtDate(m.loaded)}` })),
-        del));
+        el('div', { class: 'db-main' }, el('b', { text: m.name }), el('span', { text: `таблиц ${fmtNum(s.tables)}, представлений ${fmtNum(s.views)}, столбцов ${fmtNum(s.cols)}, процедур ${fmtNum(s.procs)}, функций ${fmtNum(s.funcs)} · загружено ${fmtDate(m.loaded)} · ${where}${notes ? ' · заметок ' + notes : ''}` })),
+        toProj, del));
     }
   };
   renderList();
   const status = el('div', { class: 'db-status' });
+  const toProject = el('input', { type: 'checkbox', checked: !!state.project || null, disabled: !state.project || null });
+  const projRow = el('label', { class: 'check', style: { marginTop: '8px' } }, toProject, el('span', { text: state.project ? `Сохранить в проект «${state.project.name}» — ${DB_DIR}/ (схема и заметки хранятся вместе с проектом)` : 'Сохранить в проект — сначала откройте проект; без него схема хранится в браузере' }));
   const zone = el('div', { class: 'db-zone', tabindex: '0', html: icon('upload') + '<div><b>Щёлкните здесь и нажмите Ctrl+V</b><span>или перетащите файл CSV / TXT / JSON с результатом</span></div>' });
   const accept = async (text, from) => {
     status.className = 'db-status'; status.textContent = 'Обрабатываю ' + from + '…';
@@ -30,11 +36,11 @@ async function dbDialog() {
     try {
       const built = dbBuild(dbParseText(text));
       const names = [];
-      for (const m of built.values()) { await dbSaveModel(m); names.push(m.name); }
+      for (const m of built.values()) { await dbSaveModel(m, { project: toProject.checked }); names.push(m.name); }
       renderList(); dbChanged();
       const m = dbState.dbs.get(names[0]);
       status.className = 'db-status ok';
-      status.textContent = `✓ Загружено: ${names.join(', ')} — таблиц ${fmtNum(m.stats.tables)}, столбцов ${fmtNum(m.stats.cols)}, процедур ${fmtNum(m.stats.procs)}. Подсказки уже работают.`;
+      status.textContent = `✓ Загружено: ${names.join(', ')} — таблиц ${fmtNum(m.stats.tables)}, столбцов ${fmtNum(m.stats.cols)}, процедур ${fmtNum(m.stats.procs)}${m.src === 'project' ? ' · сохранено в ' + dbProjPath(m.name) : ''}. Подсказки уже работают.`;
     } catch (e) { status.className = 'db-status err'; status.textContent = e.message; }
   };
   zone.addEventListener('paste', e => { e.preventDefault(); const t = e.clipboardData.getData('text/plain'); accept(t, `вставленный текст (${fmtSize(t.length)})`); });
@@ -51,9 +57,10 @@ async function dbDialog() {
           el('button', { class: 'btn btn-sm btn-primary', type: 'button', html: icon('copy') + '<span>Копировать запрос</span>', onclick: () => copyText(DB_QUERY).then(() => toast('Запрос скопирован — вставьте его в SSMS и выполните (F5)', 'ok', 3000)) }),
           el('button', { class: 'btn btn-sm', type: 'button', html: icon('file-code') + '<span>Открыть во вкладке</span>', onclick: () => { closeFn && closeFn(); newUntitled('sql', DB_QUERY); } }))),
       el('li', null, el('b', { text: 'Скопируйте результат с заголовками' }), ': SSMS — щёлкните по таблице результата, Ctrl+A, затем Ctrl+Shift+C. Excel — выделите таблицу и Ctrl+C. Можно сохранить результат в CSV.'),
-      el('li', null, el('b', { text: 'Вставьте сюда' }), ':', zone, el('div', { class: 'db-btns' }, pick), status)),
-    el('div', { class: 'field-hint', text: 'Схема хранится только в этом браузере. Если подключён ИИ-помощник, он видит нужные части схемы (имена таблиц, столбцов, типы и описания) — данных из таблиц в схеме нет. Отключить: переключатель «схема БД» над полем ввода чата.' }));
-  await openModal({ title: 'Схема базы данных', width: 680, body, autofocus: false, onOpen: ({ close }) => { closeFn = close; setTimeout(() => zone.focus(), 60); }, buttons: [{ label: 'Готово', primary: true, value: null }] });
+      el('li', null, el('b', { text: 'Вставьте сюда' }), ':', zone, projRow, el('div', { class: 'db-btns' }, pick), status)),
+    el('div', { class: 'field-hint', text: 'Если подключён ИИ-помощник, он получает список всех таблиц с описаниями и заметками, а столбцы нужных таблиц смотрит сам — данных из таблиц в схеме нет. Отключить: переключатель «схема БД» над полем ввода чата.' }));
+  const r = await openModal({ title: 'Схема базы данных', width: 680, body, autofocus: false, onOpen: ({ close }) => { closeFn = close; setTimeout(() => zone.focus(), 60); }, buttons: [{ label: 'Обозреватель схемы', icon: 'network', onClick: () => dbHasAny() ? 'explore' : (toast('Сначала загрузите схему', 'info', 2000), false) }, { spacer: true }, { label: 'Готово', primary: true, value: null }] });
+  if (r === 'explore' && dbHasAny()) dbExplorer();
 }
 const fmtNum = n => (n || 0).toLocaleString('ru-RU');
 function dbChanged() {
@@ -63,6 +70,7 @@ function dbChanged() {
 }
 function dbMenu() {
   const items = [{ label: 'Схема базы данных…', icon: 'database', run: () => dbDialog() },
+    { label: 'Обозреватель схемы: граф и ERD', icon: 'network', disabled: !dbHasAny(), run: () => dbExplorer() },
     { label: 'Копировать запрос для выгрузки схемы', icon: 'copy', run: () => copyText(DB_QUERY).then(() => toast('Запрос скопирован', 'ok', 1500)) }];
   if (dbState.dbs.size > 1) { items.push({ sep: true }, { header: 'Основная база' }); for (const m of dbState.dbs.values()) items.push({ label: m.name, checked: m.name === dbState.active, run: () => { dbSetActive(m.name); dbChanged(); } }); }
   return items;
@@ -192,11 +200,12 @@ function dbHover(model, pos) {
   const objMd = o => {
     const lines = [`**${dbFullName(o)}** — ${DB_KIND[o.t]}${o.rows != null ? ', ~' + dbRowsStr(o.rows) + ' строк' : ''}${dbState.dbs.size > 1 ? ' · база ' + o.db : ''}`];
     if (o.d) lines.push(o.d);
+    if (o.note) lines.push('📝 ' + o.note);
     if (o.colMap) lines.push('```\n' + o.cols.slice(0, 30).map(dbColLine).join('\n') + (o.cols.length > 30 ? `\n… ещё ${o.cols.length - 30}` : '') + '\n```');
     else lines.push('Параметры: ' + (o.cols.length ? o.cols.map(c => `\`${c.n} ${c.ty}${c.out ? ' OUTPUT' : ''}\``).join(', ') : 'нет'));
     return { range, contents: lines.map(v => ({ value: v })) };
   };
-  const colMd = (o, c) => ({ range, contents: [{ value: `**${c.n}** \`${c.ty}${c.nl ? ' NULL' : ' NOT NULL'}\`${c.pk ? ' · первичный ключ' : ''}${c.idn ? ' · IDENTITY' : ''}` }, { value: `${DB_KIND[o.t]} ${dbFullName(o)}${c.fk ? ' · ссылается на ' + c.fk : ''}` }, ...(c.d ? [{ value: c.d }] : [])] });
+  const colMd = (o, c) => ({ range, contents: [{ value: `**${c.n}** \`${c.ty}${c.nl ? ' NULL' : ' NOT NULL'}\`${c.pk ? ' · первичный ключ' : ''}${c.idn ? ' · IDENTITY' : ''}` }, { value: `${DB_KIND[o.t]} ${dbFullName(o)}${c.fk ? ' · ссылается на ' + c.fk : ''}` }, ...(c.d ? [{ value: c.d }] : []), ...(c.note ? [{ value: '📝 ' + c.note }] : [])] });
   if (parts.length >= 2) {
     const head = parts.slice(0, -1), last = parts[parts.length - 1].toLowerCase();
     let objs = head.length === 1 ? dbLookupAlias(text, off, head[0]) : [];

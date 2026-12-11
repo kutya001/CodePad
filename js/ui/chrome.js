@@ -135,6 +135,7 @@ const MENUS = {
     mi('closeProject', { disabled: !state.project }),
     { sep: true },
     mi('dbSchema', { icon: 'database', label: 'Схема базы данных SQL…' }),
+    mi('dbExplore', { icon: 'network', label: 'Обозреватель схемы: граф и ERD', disabled: !dbHasAny() }),
   ],
   'GitHub': () => [
     mi('ghPanel', { icon: 'git-branch', label: 'Панель изменений' }),
@@ -154,6 +155,10 @@ const MENUS = {
     mi('aiFix', { label: 'Найти ошибки' }),
     { sep: true },
     mi('aiNewChat', { icon: 'plus', label: 'Новый чат' }),
+    mi('aiChats', { icon: 'clock', label: 'История чатов…' }),
+    mi('aiChatMode', { icon: 'message', label: 'Обычный чат (без кода)', checked: ai.mode === 'chat' }),
+    mi('aiDevMode', { icon: 'code', label: 'Разработка (проект и код)', checked: ai.mode === 'dev' }),
+    mi('aiWide', { icon: 'maximize', label: 'Чат на всё окно' }),
     { sep: true },
     mi('memSetup', { icon: 'book', label: 'Память проекта…', disabled: !state.project }),
     mi('memClose', { icon: 'save', label: 'Закрыть сессию и обновить буфер', disabled: !state.project }),

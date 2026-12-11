@@ -282,7 +282,9 @@ async function aiStream({ system, systemExtra = '', messages, maxTokens, signal,
   let maxTok = maxTokens || userMax || (def.proto === 'anthropic' ? claudeMaxOut(model) : 0);
   // на высоких уровнях модели нужно место и для размышлений, и для ответа
   if (def.proto === 'anthropic' && (effort === 'xhigh' || effort === 'max') && !maxTokens && maxTok < 64000) maxTok = Math.min(64000, claudeMaxOut(model));
-  const sysText = [system, systemExtra].filter(Boolean).join('\n\n');
+  // устойчивые части подсказки (схема БД, память проекта) — отдельными блоками, у Claude у каждого своя точка кэша
+  const extras = (Array.isArray(systemExtra) ? systemExtra : [systemExtra]).filter(x => typeof x === 'string' && x.trim()).slice(0, 2);
+  const sysText = [system, ...extras].filter(Boolean).join('\n\n');
   const msgs = messages.map(m => Object.assign({}, m));
   const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
   let stop = null, wroteText = false;
@@ -294,9 +296,10 @@ async function aiStream({ system, systemExtra = '', messages, maxTokens, signal,
       const caps = claudeCaps(model);
       // автоматическое кэширование: повторно отправляемое начало разговора читается из кэша
       const body = { model, max_tokens: maxTok, stream: true, cache_control: { type: 'ephemeral' }, messages: msgs };
-      if (system || systemExtra) {
-        body.system = [system, systemExtra].filter(Boolean).map(text => ({ type: 'text', text }));
-        body.system[body.system.length - 1].cache_control = { type: 'ephemeral' };   // инструкции и память — отдельной точкой кэша
+      if (system || extras.length) {
+        body.system = [system, ...extras].filter(Boolean).map(text => ({ type: 'text', text }));
+        // точки кэша: после инструкций и после каждой устойчивой части (всего не больше 4 вместе с автоматической)
+        body.system.forEach((b, i) => { if (i > 0 || body.system.length === 1) b.cache_control = { type: 'ephemeral' }; });
       }
       if (effort === 'off' && caps.off) body.thinking = { type: caps.off };
       else {
