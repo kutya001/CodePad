@@ -160,22 +160,24 @@ async function projRunTool(name, input) {
   if (name === 'list_project_files') {
     const folder = normalizePath(input.folder || '');
     const idx = (await getFileIndex()).filter(f => !folder || f.path === folder || f.path.startsWith(folder + '/'));
-    if (!idx.length) return folder ? `В папке «${folder}» файлов нет.` : 'В проекте нет файлов.';
+    if (!idx.length && !(ai.staged && ai.staged.size)) return folder ? `В папке «${folder}» файлов нет.` : 'В проекте нет файлов.';
     const rows = [];
     for (const f of idx.slice(0, 500)) { let size = ''; try { size = fmtSize((await f.handle.getFile()).size); } catch { } rows.push(`${f.path}${size ? ' (' + size + ')' : ''}`); }
-    return `Файлов: ${idx.length}${idx.length > 500 ? ' (показаны первые 500)' : ''}\n` + rows.join('\n');
+    const fresh = ai.staged ? [...ai.staged.values()].filter(e => e.isNew && (!folder || e.path.startsWith(folder + '/'))).map(e => e.path) : [];
+    return `Файлов: ${idx.length}${idx.length > 500 ? ' (показаны первые 500)' : ''}\n` + rows.join('\n') + (fresh.length ? '\nНовые файлы из твоих правок (ещё не применены): ' + fresh.join(', ') : '');
   }
   if (name === 'read_project_file') {
     const path = normalizePath(input.path || '');
     if (BINARY_EXT.has(extOf(path))) return `«${path}» — двоичный файл, прочитать как текст нельзя.`;
-    const text = await readProjectText(path);
+    const staged = aiStagedText(path);
+    const text = staged != null ? staged : await readProjectText(path);
     if (text == null) return `Файл «${path}» не найден. Посмотрите список: list_project_files.`;
     const lines = text.split(/\r?\n/);
     const from = clamp(+input.from_line || 1, 1, lines.length), to = clamp(+input.to_line || lines.length, from, lines.length);
     let body = lines.slice(from - 1, to).join('\n');
     let note = '';
     if (body.length > 60000) { body = body.slice(0, 60000); note = '\n… (обрезано — запросите следующий диапазон строк)'; }
-    return `Файл ${path} — строки ${from}–${to} из ${lines.length}:\n${body}${note}`;
+    return `Файл ${path}${staged != null ? ' (с твоими подготовленными правками)' : ''} — строки ${from}–${to} из ${lines.length}:\n${body}${note}`;
   }
   if (name === 'search_project') {
     const q = String(input.query || '').trim();

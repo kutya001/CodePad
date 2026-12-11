@@ -47,7 +47,7 @@ const ANTHROPIC_VERSION = '2026-10-21';
 
 /* ---------- Настройки и ключи ---------- */
 function aiConfig() {
-  const c = Object.assign({ provider: 'anthropic', models: {}, bases: {}, effort: {}, modelLists: {}, showThinking: true, maxTokens: 32000, remember: true, extra: '', ctx: { file: true, selection: true, tabs: false, tree: true, db: true, mem: true } }, LS.get('ai', {}));
+  const c = Object.assign({ provider: 'anthropic', models: {}, bases: {}, effort: {}, modelLists: {}, showThinking: true, maxOut: 0, remember: true, extra: '', ctx: { file: true, selection: true, tabs: false, tree: true, db: true, mem: true } }, LS.get('ai', {}));
   c.effort = c.effort || {}; c.modelLists = c.modelLists || {};
   return c;
 }
@@ -130,6 +130,28 @@ function aiEffortFor(provider, model, effort) {
   return aiThinkingOptions(provider, model).levels.includes(effort) ? effort : 'auto';
 }
 
+/* ---------- Длина ответа ---------- */
+// Лимит длины не тратит деньги и не расходует лимиты в минуту: оплачиваются только написанные токены.
+// Поэтому по умолчанию просим максимум модели; если сервис назовёт меньший предел — запоминаем его.
+function aiMaxOutLearned() { return LS.get('aiMaxOutLearned', {}) || {}; }
+function claudeMaxOut(model) {
+  const m = (model || '').toLowerCase();
+  const learned = aiMaxOutLearned()[m];
+  if (learned) return learned;
+  if (claudeCaps(m).v5 || /opus-4-[678]/.test(m)) return 128000;
+  if (/sonnet-4|opus-4-5|haiku-4-5|3-7-sonnet/.test(m)) return 64000;
+  return 32000;
+}
+/** Предел длины ответа из сообщения об ошибке («max_tokens: 128000 > 64000…», «at most 16384») */
+function aiMaxTokensLimit(msg) {
+  msg = String(msg || '');
+  let m = /max_tokens[^0-9]{0,40}(\d+)\s*>\s*(\d+)/i.exec(msg);
+  if (m) return +m[2];
+  m = /(?:max_tokens|max_completion_tokens|maxOutputTokens|output tokens)[\s\S]{0,160}?(?:at most|maximum(?: value)?(?: is| of)?|up to|<=)\s*(\d{3,7})/i.exec(msg);
+  return m ? +m[1] : 0;
+}
+const aiTruncated = stop => stop === 'max_tokens' || stop === 'length' || stop === 'MAX_TOKENS' || stop === 'model_context_window_exceeded';
+
 /* ---------- Чтение потока SSE ---------- */
 async function* sseEvents(response, signal) {
   const reader = response.body.getReader();
@@ -162,28 +184,73 @@ async function* sseEvents(response, signal) {
 
 class AiError extends Error { constructor(msg, kind) { super(msg); this.kind = kind; } }
 
-async function aiHttpError(res, provider) {
+/** Разбор ответа сервиса с ошибкой: { status, msg, type, code, retryAfter } */
+async function aiReadError(res) {
   let body = '';
   try { body = await res.text(); } catch { }
-  let msg = '';
+  let msg = '', type = '', code = '';
   try {
     const j = JSON.parse(body);
     const e = Array.isArray(j) ? j[0] && j[0].error : j.error;
     msg = (e && (e.message || e.msg)) || j.message || '';
+    type = String((e && (e.type || e.status || e.code)) || '');
+    code = String((e && e.details && !Array.isArray(e.details) && e.details.error_code) || '');
   } catch { msg = body.slice(0, 300); }
+  let retryAfter = 0;
+  try { retryAfter = parseFloat(res.headers.get('retry-after')) || 0; } catch { }
+  const rd = /"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"/.exec(body);   // Gemini: RetryInfo
+  if (!retryAfter && rd) retryAfter = +rd[1];
+  return { status: res.status, msg: String(msg), type, code, retryAfter: Math.ceil(retryAfter), body };
+}
+/** Месячный лимит расходов, пустой баланс или дневная квота — повтор не поможет */
+function aiIsSpendLimit(err) {
+  return err.code === 'enforced_spend_limit_reached' || err.status === 402 ||
+    /usage limits|spend(ing)? limit|credit balance|insufficient (credits|balance|funds)|billing|PerDay|per day|daily/i.test(err.msg);
+}
+function aiIsContextTooLong(err) {
+  return /prompt is too long|context length|context window|maximum context|too many tokens|input is too long|exceeds the (maximum )?(context|input)|input token count/i.test(err.msg);
+}
+const AI_HTTP_HINT = {
+  400: 'Запрос отклонён. Проверьте название модели.',
+  401: 'Ключ не подошёл — проверьте его в настройках ИИ.',
+  402: 'Недостаточно средств на счёте сервиса — пополните баланс.',
+  403: 'Нет доступа: ключ не имеет прав на эту модель или регион не поддерживается.',
+  404: 'Модель или адрес не найдены — проверьте название модели и адрес API.',
+  413: 'Слишком большой запрос — отключите часть контекста (например, открытые вкладки) или начните новый чат.',
+  429: 'Слишком много запросов или токенов за минуту. CodePad уже повторял запрос с паузой — подождите минуту и нажмите «Повторить».',
+  500: 'Ошибка на стороне сервиса — попробуйте позже.',
+  503: 'Сервис временно недоступен — попробуйте позже.',
+  529: 'Сервис перегружен — попробуйте через минуту.',
+};
+function aiErrorFrom(err, provider) {
   const name = AI_PROVIDERS[provider].short;
-  const hint = {
-    400: 'Запрос отклонён. Проверьте название модели.',
-    401: 'Ключ не подошёл — проверьте его в настройках ИИ.',
-    403: 'Нет доступа: ключ не имеет прав на эту модель или регион не поддерживается.',
-    404: 'Модель или адрес не найдены — проверьте название модели и адрес API.',
-    413: 'Слишком большой запрос — отключите часть контекста (например, открытые вкладки).',
-    429: 'Превышен лимит запросов или закончились средства на счёте. Подождите или пополните баланс.',
-    500: 'Ошибка на стороне сервиса — попробуйте позже.',
-    503: 'Сервис временно недоступен — попробуйте позже.',
-    529: 'Сервис перегружен — попробуйте через минуту.',
-  }[res.status] || '';
-  return new AiError(`${name}: ошибка ${res.status}. ${hint}${msg ? '\nОтвет сервиса: ' + msg : ''}`, res.status === 401 ? 'auth' : 'http');
+  let hint = AI_HTTP_HINT[err.status] || '', kind = err.status === 401 ? 'auth' : 'http';
+  if (/credit balance/i.test(err.msg)) hint = 'На счёте закончились средства — пополните баланс в консоли сервиса (раздел Billing).';
+  else if (aiIsSpendLimit(err)) hint = provider === 'anthropic'
+    ? 'Достигнут месячный лимит расходов организации в Claude Platform (зависит от уровня аккаунта). Доступ вернётся в дату из сообщения ниже; поднять лимит можно в консоли Claude Platform на странице лимитов.'
+    : 'Исчерпана квота ключа (дневная или по балансу) — подождите, пополните баланс или смените ключ.';
+  else if (aiIsContextTooLong(err)) { hint = 'Разговор и присланные файлы не помещаются в контекст модели. Начните новый чат (+) или отключите лишнее: вкладки, структуру проекта.'; kind = 'context'; }
+  return new AiError(`${name}: ошибка ${err.status}. ${hint}${err.msg ? '\nОтвет сервиса: ' + err.msg : ''}`, kind);
+}
+async function aiHttpError(res, provider) { return aiErrorFrom(await aiReadError(res), provider); }
+/** Сколько секунд ждать перед повтором (0 — не повторять) */
+function aiRetryWait(err, attempt) {
+  if (attempt >= 4) return 0;
+  const s = err.status;
+  if (s === 429) { if (aiIsSpendLimit(err)) return 0; }
+  else if (![500, 502, 503, 504, 529].includes(s)) return 0;
+  if (err.retryAfter > 120) return 0;
+  return err.retryAfter > 0 ? err.retryAfter : [5, 15, 30, 60][attempt];
+}
+let AI_RETRY_MS = 1000;   // длина «секунды» паузы перед повтором (тесты уменьшают)
+function aiSleep(ms, signal) {
+  return new Promise((resolve, reject) => {
+    const abortErr = () => { const e = new Error('Остановлено'); e.name = 'AbortError'; return e; };
+    if (signal && signal.aborted) { reject(abortErr()); return; }
+    const ab = () => { clearTimeout(t); reject(abortErr()); };
+    const t = setTimeout(() => { if (signal) signal.removeEventListener('abort', ab); resolve(); }, ms);
+    if (signal) signal.addEventListener('abort', ab, { once: true });
+  });
 }
 function aiNetworkError(provider, base, e) {
   if (e && e.name === 'AbortError') return e;
@@ -194,12 +261,16 @@ function aiNetworkError(provider, base, e) {
 
 /**
  * Потоковый запрос.
+ * system — системная подсказка; systemExtra — устойчивый контекст (память проекта, структура):
+ *   у Claude он кэшируется и в следующих запросах стоит в ~20 раз дешевле и не расходует лимит в минуту.
  * messages: [{ role: 'user'|'assistant', content: string }]
- * on: { text(delta), thinking(delta), usage({input, output}), done(stopReason), tool({name, input, result}) }
+ * on: { text(delta), thinking(delta), usage({input, output, cacheRead, cacheWrite}), done(stopReason),
+ *       tool({name, input, result}), retry({status, wait, attempt}) }
  * tools: [{ name, description, schema }] + runTool(name, input) → string — ИИ может вызывать инструменты
  * (Claude и OpenAI-совместимые сервисы; у Gemini инструменты не передаются).
+ * Ошибки 429 / 5xx повторяются с паузой; слишком большой max_tokens уменьшается до предела модели.
  */
-async function aiStream({ system, messages, maxTokens, signal, on = {}, override = {}, tools = null, runTool = null }) {
+async function aiStream({ system, systemExtra = '', messages, maxTokens, signal, on = {}, override = {}, tools = null, runTool = null }) {
   const cur = Object.assign(aiCurrent(), override);
   const { provider, def, key, model, base } = cur;
   if (!model) throw new AiError('Не выбрана модель — откройте настройки ИИ.', 'config');
@@ -207,22 +278,26 @@ async function aiStream({ system, messages, maxTokens, signal, on = {}, override
   const effort = aiEffortFor(provider, model, cur.effort || 'auto');
   const showThinking = cur.cfg.showThinking !== false;
   const useTools = !!(tools && tools.length && runTool && def.proto !== 'gemini');
-  let maxTok = maxTokens || cur.cfg.maxTokens || 32000;
+  const userMax = +cur.cfg.maxOut || 0;
+  let maxTok = maxTokens || userMax || (def.proto === 'anthropic' ? claudeMaxOut(model) : 0);
+  // на высоких уровнях модели нужно место и для размышлений, и для ответа
+  if (def.proto === 'anthropic' && (effort === 'xhigh' || effort === 'max') && !maxTokens && maxTok < 64000) maxTok = Math.min(64000, claudeMaxOut(model));
+  const sysText = [system, systemExtra].filter(Boolean).join('\n\n');
   const msgs = messages.map(m => Object.assign({}, m));
-  const usage = { input: 0, output: 0 };
+  const usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
   let stop = null, wroteText = false;
-  const MAX_ROUNDS = 10;
-  for (let round = 0; round < MAX_ROUNDS; round++) {
-    const lastRound = round === MAX_ROUNDS - 1;
-    let url, headers, body;
+  const MAX_ROUNDS = 25;
+
+  const buildRequest = lastRound => {
     if (def.proto === 'anthropic') {
-      url = base + '/v1/messages';
-      headers = { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': ANTHROPIC_VERSION, 'anthropic-dangerous-direct-browser-access': 'true' };
+      const headers = { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': ANTHROPIC_VERSION, 'anthropic-dangerous-direct-browser-access': 'true' };
       const caps = claudeCaps(model);
-      // на высоких уровнях модели нужно место и для размышлений, и для ответа
-      if ((effort === 'xhigh' || effort === 'max') && !maxTokens) maxTok = Math.max(maxTok, 64000);
-      body = { model, max_tokens: maxTok, stream: true, messages: msgs };
-      if (system) body.system = system;
+      // автоматическое кэширование: повторно отправляемое начало разговора читается из кэша
+      const body = { model, max_tokens: maxTok, stream: true, cache_control: { type: 'ephemeral' }, messages: msgs };
+      if (system || systemExtra) {
+        body.system = [system, systemExtra].filter(Boolean).map(text => ({ type: 'text', text }));
+        body.system[body.system.length - 1].cache_control = { type: 'ephemeral' };   // инструкции и память — отдельной точкой кэша
+      }
       if (effort === 'off' && caps.off) body.thinking = { type: caps.off };
       else {
         if (effort !== 'auto' && effort !== 'off') body.output_config = { effort };
@@ -233,45 +308,43 @@ async function aiStream({ system, messages, maxTokens, signal, on = {}, override
         body.tools = tools.map(t => ({ name: t.name, description: t.description, input_schema: t.schema }));
         if (lastRound) body.tool_choice = { type: 'none' };
       }
-    } else if (def.proto === 'gemini') {
-      url = `${base}/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`;
-      headers = { 'content-type': 'application/json', 'x-goog-api-key': key };
-      body = { contents: msgs.map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })) };
-      if (system) body.systemInstruction = { parts: [{ text: system }] };
-      const tc = {};
+      return { url: base + '/v1/messages', headers, body };
+    }
+    if (def.proto === 'gemini') {
+      const headers = { 'content-type': 'application/json', 'x-goog-api-key': key };
+      const body = { contents: msgs.map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] })) };
+      if (sysText) body.systemInstruction = { parts: [{ text: sysText }] };
+      const gc = {}, tc = {};
       if (showThinking && effort !== 'off') tc.includeThoughts = true;
       if (effort !== 'auto') {
         if (/gemini-2\.5/i.test(model)) tc.thinkingBudget = { off: 0, low: 1024, medium: 8192, high: 24576 }[effort];
         else tc.thinkingLevel = effort;
       }
-      if (Object.keys(tc).length) body.generationConfig = { thinkingConfig: tc };
-    } else {
-      url = base + '/chat/completions';
-      headers = { 'content-type': 'application/json' };
-      if (key) headers.authorization = 'Bearer ' + key;
-      if (provider === 'openrouter') { headers['X-Title'] = 'CodePad'; }
-      body = { model, stream: true, messages: system ? [{ role: 'system', content: system }, ...msgs] : msgs };
-      if (provider === 'openai') body.stream_options = { include_usage: true };
-      if (effort !== 'auto') {
-        if (provider === 'openrouter') body.reasoning = { effort: effort === 'off' ? 'none' : effort };
-        else body.reasoning_effort = effort === 'off' ? 'none' : effort;
-      }
-      if (useTools) {
-        body.tools = tools.map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.schema } }));
-        if (lastRound) body.tool_choice = 'none';
-      }
+      if (Object.keys(tc).length) gc.thinkingConfig = tc;
+      if (maxTokens || userMax) gc.maxOutputTokens = maxTok;
+      if (Object.keys(gc).length) body.generationConfig = gc;
+      return { url: `${base}/models/${encodeURIComponent(model)}:streamGenerateContent?alt=sse`, headers, body };
     }
-    let res;
-    try { res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), signal }); }
-    catch (e) { throw aiNetworkError(provider, base, e); }
-    if (!res.ok) throw await aiHttpError(res, provider);
-    if (!res.body) throw new AiError('Сервис вернул пустой ответ.', 'http');
-    // текст нового круга отделяем от предыдущего
-    let roundText = false;
-    const text = d => { if (!d) return; if (!roundText && wroteText) on.text && on.text('\n\n'); roundText = wroteText = true; on.text && on.text(d); };
-    const blocks = [];                // Claude: блоки ответа (нужны для продолжения после вызова инструментов)
-    const calls = [];                 // OpenAI-совместимые: вызовы функций
-    let oaText = '', oaReasoning = [];
+    const headers = { 'content-type': 'application/json' };
+    if (key) headers.authorization = 'Bearer ' + key;
+    if (provider === 'openrouter') { headers['X-Title'] = 'CodePad'; }
+    const body = { model, stream: true, messages: sysText ? [{ role: 'system', content: sysText }, ...msgs] : msgs };
+    if (provider === 'openai') body.stream_options = { include_usage: true };
+    if (maxTokens || userMax) body[provider === 'openai' ? 'max_completion_tokens' : 'max_tokens'] = maxTok;
+    if (effort !== 'auto') {
+      if (provider === 'openrouter') body.reasoning = { effort: effort === 'off' ? 'none' : effort };
+      else body.reasoning_effort = effort === 'off' ? 'none' : effort;
+    }
+    if (useTools) {
+      body.tools = tools.map(t => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.schema } }));
+      if (lastRound) body.tool_choice = 'none';
+    }
+    return { url: base + '/chat/completions', headers, body };
+  };
+
+  /** Читает поток одного круга; st — состояние круга */
+  const readRound = async (res, st) => {
+    const text = d => { if (!d) return; st.emitted = true; if (!st.roundText && wroteText) on.text && on.text('\n\n'); st.roundText = wroteText = true; on.text && on.text(d); };
     for await (const ev of sseEvents(res, signal)) {
       if (ev.data === '[DONE]') break;
       let j; try { j = JSON.parse(ev.data); } catch { continue; }
@@ -279,58 +352,112 @@ async function aiStream({ system, messages, maxTokens, signal, on = {}, override
         if (j.type === 'content_block_start') {
           const b = Object.assign({}, j.content_block);
           if (b.type === 'tool_use') { b._json = ''; b.input = {}; }
-          blocks[j.index] = b;
+          st.blocks[j.index] = b;
         } else if (j.type === 'content_block_delta') {
-          const b = blocks[j.index] || (blocks[j.index] = { type: 'text', text: '' });
+          const b = st.blocks[j.index] || (st.blocks[j.index] = { type: 'text', text: '' });
           if (j.delta.type === 'text_delta') { b.text = (b.text || '') + j.delta.text; text(j.delta.text); }
-          else if (j.delta.type === 'thinking_delta') { b.thinking = (b.thinking || '') + j.delta.thinking; if (j.delta.thinking) on.thinking && on.thinking(j.delta.thinking); }
+          else if (j.delta.type === 'thinking_delta') { b.thinking = (b.thinking || '') + j.delta.thinking; if (j.delta.thinking) { st.emitted = true; on.thinking && on.thinking(j.delta.thinking); } }
           else if (j.delta.type === 'signature_delta') b.signature = (b.signature || '') + j.delta.signature;
-          else if (j.delta.type === 'input_json_delta') b._json += j.delta.partial_json || '';
+          else if (j.delta.type === 'input_json_delta') { b._json += j.delta.partial_json || ''; st.emitted = true; }
         } else if (j.type === 'content_block_stop') {
-          const b = blocks[j.index];
+          const b = st.blocks[j.index];
           if (b && b.type === 'tool_use') { try { b.input = b._json ? JSON.parse(b._json) : {}; } catch { b.input = {}; } delete b._json; }
-        } else if (j.type === 'message_start' && j.message && j.message.usage) usage.input += j.message.usage.input_tokens || 0;
-        else if (j.type === 'message_delta') { if (j.usage) usage.output += j.usage.output_tokens || 0; if (j.delta && j.delta.stop_reason) stop = j.delta.stop_reason; }
-        else if (j.type === 'error') throw new AiError('Claude: ' + ((j.error && j.error.message) || 'ошибка во время ответа'), 'http');
+        } else if (j.type === 'message_start' && j.message && j.message.usage) {
+          const u = j.message.usage;
+          usage.input += u.input_tokens || 0; usage.cacheRead += u.cache_read_input_tokens || 0; usage.cacheWrite += u.cache_creation_input_tokens || 0;
+        }
+        else if (j.type === 'message_delta') { if (j.usage) usage.output += j.usage.output_tokens || 0; if (j.delta && j.delta.stop_reason) st.stop = j.delta.stop_reason; }
+        else if (j.type === 'error') {
+          const et = (j.error && j.error.type) || '';
+          throw Object.assign(new AiError('Claude: ' + ((j.error && j.error.message) || 'ошибка во время ответа'), 'http'), { retryable: /overloaded|api_error|rate_limit/.test(et) });
+        }
       } else if (def.proto === 'gemini') {
         const c = j.candidates && j.candidates[0];
-        if (c && c.content && c.content.parts) for (const part of c.content.parts) { if (!part.text) continue; if (part.thought) on.thinking && on.thinking(part.text); else text(part.text); }
-        if (c && c.finishReason) stop = c.finishReason;
-        if (j.usageMetadata) { usage.input = j.usageMetadata.promptTokenCount || 0; usage.output = (j.usageMetadata.candidatesTokenCount || 0) + (j.usageMetadata.thoughtsTokenCount || 0); }
+        if (c && c.content && c.content.parts) for (const part of c.content.parts) { if (!part.text) continue; if (part.thought) { st.emitted = true; on.thinking && on.thinking(part.text); } else text(part.text); }
+        if (c && c.finishReason) st.stop = c.finishReason;
+        if (j.usageMetadata) {
+          const um = j.usageMetadata, cached = um.cachedContentTokenCount || 0;
+          st.gUsage = { input: (um.promptTokenCount || 0) - cached, cacheRead: cached, output: (um.candidatesTokenCount || 0) + (um.thoughtsTokenCount || 0) };
+        }
         if (j.promptFeedback && j.promptFeedback.blockReason) throw new AiError('Gemini отказался отвечать: ' + j.promptFeedback.blockReason, 'http');
-        if (j.error) throw new AiError('Gemini: ' + j.error.message, 'http');
+        if (j.error) throw Object.assign(new AiError('Gemini: ' + j.error.message, 'http'), { retryable: /UNAVAILABLE|INTERNAL/.test(j.error.status || '') });
       } else {
-        if (j.error) throw new AiError(AI_PROVIDERS[provider].short + ': ' + (j.error.message || 'ошибка'), 'http');
+        if (j.error) throw Object.assign(new AiError(AI_PROVIDERS[provider].short + ': ' + (j.error.message || 'ошибка'), 'http'), { retryable: [429, 500, 502, 503, 529].includes(+j.error.code) });
         const ch = j.choices && j.choices[0];
         if (ch && ch.delta) {
           const d = ch.delta;
           if (Array.isArray(d.reasoning_details)) for (const r of d.reasoning_details) {
-            const prev = oaReasoning[oaReasoning.length - 1];
+            const prev = st.oaReasoning[st.oaReasoning.length - 1];
             if (prev && prev.type === r.type && (prev.index === r.index || r.index == null)) { for (const k of ['text', 'summary', 'data', 'signature']) if (r[k]) prev[k] = (prev[k] || '') + r[k]; }
-            else oaReasoning.push(Object.assign({}, r));
+            else st.oaReasoning.push(Object.assign({}, r));
           }
           const rd = Array.isArray(d.reasoning_details) ? d.reasoning_details.map(x => x.text || x.summary || '').join('') : '';
           const r = rd || d.reasoning || d.reasoning_content;
-          if (r) on.thinking && on.thinking(r);
-          if (d.content) { oaText += d.content; text(d.content); }
+          if (r) { st.emitted = true; on.thinking && on.thinking(r); }
+          if (d.content) { st.oaText += d.content; text(d.content); }
           if (Array.isArray(d.tool_calls)) for (const tc of d.tool_calls) {
-            const k = tc.index != null ? tc.index : calls.length;
-            const c = calls[k] || (calls[k] = { id: '', name: '', args: '' });
+            st.emitted = true;
+            const k = tc.index != null ? tc.index : st.calls.length;
+            const c = st.calls[k] || (st.calls[k] = { id: '', name: '', args: '' });
             if (tc.id) c.id = tc.id;
             if (tc.function && tc.function.name) c.name += tc.function.name;
             if (tc.function && tc.function.arguments) c.args += tc.function.arguments;
           }
         }
-        if (ch && ch.finish_reason) stop = ch.finish_reason;
-        if (j.usage) { usage.input += j.usage.prompt_tokens || 0; usage.output += j.usage.completion_tokens || 0; }
+        if (ch && ch.finish_reason) st.stop = ch.finish_reason;
+        if (j.usage) {
+          const cached = (j.usage.prompt_tokens_details && j.usage.prompt_tokens_details.cached_tokens) || 0;
+          usage.input += (j.usage.prompt_tokens || 0) - cached; usage.cacheRead += cached; usage.output += j.usage.completion_tokens || 0;
+        }
       }
     }
+  };
+
+  for (let round = 0; round < MAX_ROUNDS; round++) {
+    const lastRound = round === MAX_ROUNDS - 1;
+    let st;
+    for (let attempt = 0; ; attempt++) {
+      const req = buildRequest(lastRound);
+      let res;
+      try { res = await fetch(req.url, { method: 'POST', headers: req.headers, body: JSON.stringify(req.body), signal }); }
+      catch (e) { throw aiNetworkError(provider, base, e); }
+      if (!res.ok) {
+        const err = await aiReadError(res);
+        // модель не умеет столько писать — берём её предел и запоминаем
+        const lim = res.status === 400 ? aiMaxTokensLimit(err.msg) : 0;
+        if (lim && maxTok && lim < maxTok && attempt < 3) {
+          maxTok = lim;
+          if (def.proto === 'anthropic') { const l = aiMaxOutLearned(); l[model.toLowerCase()] = lim; LS.set('aiMaxOutLearned', l); }
+          continue;
+        }
+        const wait = aiRetryWait(err, attempt);
+        if (!wait) throw aiErrorFrom(err, provider);
+        on.retry && on.retry({ status: err.status, wait, attempt: attempt + 1 });
+        await aiSleep(wait * AI_RETRY_MS, signal);
+        continue;
+      }
+      if (!res.body) throw new AiError('Сервис вернул пустой ответ.', 'http');
+      st = { blocks: [], calls: [], oaText: '', oaReasoning: [], roundText: false, emitted: false, stop: null, gUsage: null };
+      try { await readRound(res, st); break; }
+      catch (e) {
+        // сервис оборвал ответ, не успев ничего написать (перегрузка) — повторяем круг
+        if (e.retryable && !st.emitted && attempt < 3) {
+          const wait = [5, 15, 30][attempt];
+          on.retry && on.retry({ status: 529, wait, attempt: attempt + 1 });
+          await aiSleep(wait * AI_RETRY_MS, signal);
+          continue;
+        }
+        throw e;
+      }
+    }
+    stop = st.stop;
+    if (st.gUsage) { usage.input += st.gUsage.input; usage.cacheRead += st.gUsage.cacheRead; usage.output += st.gUsage.output; }
     if (!useTools) break;
     // вызовы инструментов → выполняем и продолжаем разговор
     if (def.proto === 'anthropic') {
-      const uses = blocks.filter(b => b && b.type === 'tool_use');
+      const uses = st.blocks.filter(b => b && b.type === 'tool_use');
       if (stop !== 'tool_use' || !uses.length) break;
-      msgs.push({ role: 'assistant', content: blocks.filter(Boolean) });
+      msgs.push({ role: 'assistant', content: st.blocks.filter(Boolean) });
       const results = [];
       for (const u of uses) {
         let out;
@@ -340,10 +467,10 @@ async function aiStream({ system, messages, maxTokens, signal, on = {}, override
       }
       msgs.push({ role: 'user', content: results });
     } else {
-      const list = calls.filter(c => c && c.name);
+      const list = st.calls.filter(c => c && c.name);
       if (!list.length) break;
-      const am = { role: 'assistant', content: oaText || null, tool_calls: list.map((c, k) => ({ id: c.id || 'call_' + round + '_' + k, type: 'function', function: { name: c.name, arguments: c.args || '{}' } })) };
-      if (oaReasoning.length) am.reasoning_details = oaReasoning;
+      const am = { role: 'assistant', content: st.oaText || null, tool_calls: list.map((c, k) => ({ id: c.id || 'call_' + round + '_' + k, type: 'function', function: { name: c.name, arguments: c.args || '{}' } })) };
+      if (st.oaReasoning.length) am.reasoning_details = st.oaReasoning;
       msgs.push(am);
       for (const tc of am.tool_calls) {
         let input = {}; try { input = JSON.parse(tc.function.arguments || '{}'); } catch { }

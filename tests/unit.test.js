@@ -213,3 +213,39 @@ test('Схема БД: инструменты для ИИ', () => {
   assert.match(d, /Параметры: @From date/);
   assert.match(C.dbContextFor('SELECT * FROM dbo.Accounts a', ''), /dbo\.Accounts[\s\S]*dbo\.Clients/);
 });
+
+/* ---------- ИИ: лимиты, повторы, правки файлов ---------- */
+test('ИИ: предел длины ответа из ошибки сервиса', () => {
+  assert.equal(C.aiMaxTokensLimit('max_tokens: 128000 > 64000, which is the maximum allowed number of output tokens for claude-x'), 64000);
+  assert.equal(C.aiMaxTokensLimit('max_tokens is too large: 128000. This model supports at most 16384 completion tokens'), 16384);
+  assert.equal(C.aiMaxTokensLimit('prompt is too long: 5 tokens > 3 maximum'), 0);
+  assert.equal(C.claudeMaxOut('claude-sonnet-5-5'), 128000);
+  assert.equal(C.claudeMaxOut('claude-haiku-4-5'), 64000);
+});
+test('ИИ: какие ошибки повторять', () => {
+  const e = (status, msg = '', extra = {}) => Object.assign({ status, msg, code: '', retryAfter: 0 }, extra);
+  assert.equal(C.aiRetryWait(e(429), 0), 5);
+  assert.equal(C.aiRetryWait(e(429, '', { retryAfter: 7 }), 0), 7);
+  assert.equal(C.aiRetryWait(e(529), 3), 60);
+  assert.equal(C.aiRetryWait(e(529), 4), 0);
+  assert.equal(C.aiRetryWait(e(429, 'You have reached your API usage limits', { code: 'enforced_spend_limit_reached' }), 0), 0);
+  assert.equal(C.aiRetryWait(e(429, 'Quota exceeded for metric generate_content_free_tier_requests, limit: PerDay'), 0), 0);
+  assert.equal(C.aiRetryWait(e(400), 0), 0);
+  assert.equal(C.aiRetryWait(e(429, '', { retryAfter: 600 }), 0), 0);
+  assert.ok(C.aiIsContextTooLong(e(400, 'prompt is too long: 1200000 tokens > 1000000 maximum')));
+});
+test('ИИ: правки файлов — точечная замена, уникальность, новый файл', async () => {
+  C.testFiles.set('a.sql', 'SELECT *\r\nFROM t\r\n-- FROM\r\n');
+  C.state.project = {};
+  C.ai.staged = new Map(); C.ai.stagedTo = [];
+  const run = (n, i) => C.editRunTool(n, i);
+  assert.match(await run('edit_file', { path: 'a.sql', old_text: 'SELECT *', new_text: 'SELECT id' }), /^Готово.*строка 1/);
+  assert.match(await run('edit_file', { path: 'a.sql', old_text: 'FROM', new_text: 'from' }), /встречается.*2 раз/);
+  assert.match(await run('edit_file', { path: 'a.sql', old_text: 'FROM t   ', new_text: 'FROM x' }), /^Готово/);   // пробелы в конце строки не мешают
+  assert.equal(C.aiStagedText('a.sql'), 'SELECT id\nFROM x\n-- FROM\n');
+  assert.match(await run('edit_file', { path: 'нет.sql', old_text: 'a', new_text: 'b' }), /не найден/);
+  assert.match(await run('write_file', { path: './b/new.sql', content: 'SELECT 1\n' }), /^Готово: новый файл b\/new\.sql/);
+  assert.match(await run('write_file', { path: '../x.sql', content: '' }), /Укажите путь/);
+  eq(C.ai.stagedTo.map(e => [e.path, e.isNew, e.add, e.del]), [['a.sql', false, 2, 2], ['b/new.sql', true, 1, 0]]);
+  C.state.project = null; C.ai.staged = null; C.ai.stagedTo = null;
+});

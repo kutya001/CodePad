@@ -115,3 +115,24 @@
 .mem-row div { flex: 1; }
 .mem-row b { font-family: var(--font-mono); font-size: 12.5px; }
 .mem-row span { color: var(--muted); font-size: 12px; }
+
+/* Изменения файлов, подготовленные ИИ инструментами */
+.ai-edits { border: 1px solid color-mix(in srgb, var(--c-ai) 35%, var(--border)); border-radius: 8px; background: color-mix(in srgb, var(--c-ai) 5%, transparent); padding: 6px 8px; display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+.ai-edits-head { display: flex; align-items: center; gap: 6px; font-weight: 600; color: var(--text); }
+.ai-edits-head .ic { width: 14px; height: 14px; color: var(--c-ai); }
+.ai-edits-state { margin-left: auto; font-weight: 400; font-size: 11px; color: var(--warn); }
+.ai-edits-state.ok { color: var(--ok); }
+.ai-edits-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.ai-edits-row code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 11.5px var(--font-mono); }
+.ai-edits-stat { font: 11px var(--font-mono); white-space: nowrap; }
+.ai-edits-stat .plus { color: var(--ok); font-weight: 600; } .ai-edits-stat .minus { color: var(--err); font-weight: 600; }
+.ai-edits-foot { display: flex; justify-content: flex-end; margin-top: 2px; }
+.ai-status.wait { color: var(--warn); }
+.ai-foot .ai-cut { color: var(--warn); }
+
+/* Список файлов по «@» */
+.ai-at { position: absolute; left: 0; right: 0; bottom: calc(100% + 4px); z-index: 20; max-height: 240px; overflow: auto; padding: 4px; background: var(--panel); border: 1px solid var(--border2); border-radius: 8px; box-shadow: var(--shadow); }
+.ai-at-item { display: flex; align-items: baseline; gap: 8px; padding: 4px 8px; border-radius: 5px; cursor: pointer; font-size: 12.5px; min-width: 0; }
+.ai-at-item.sel, .ai-at-item:hover { background: var(--accent-soft); }
+.ai-at-name { white-space: nowrap; color: var(--text); }
+.ai-at-dir { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 11.5px; }
