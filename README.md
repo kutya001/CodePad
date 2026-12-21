@@ -136,7 +136,8 @@ js/                     слои снизу вверх:
 tests/                  unit.test.js — логика в Node, smoke.test.js — запуск приложения в jsdom, load.js — загрузчик модулей
 tools/                  check.js — проверка архитектуры, build.py — однофайловая сборка, icons.py — значки
 docs/                   ARCHITECTURE.md — устройство, ROADMAP.md — план развития
-CLAUDE.md, .claude/     инструкция и скиллы для работы с репозиторием с помощью ИИ
+CLAUDE.md, .claude/     инструкция для Claude Code: правила (rules/), скиллы (skills/), команды (commands/), субагенты (agents/), хуки (hooks/), права (settings.json)
+.mcp.json               подключения MCP для Claude Code (браузер Playwright)
 .github/workflows/      проверки, тесты и публикация на GitHub Pages
 ```
 
@@ -153,7 +154,7 @@ npm run build      # dist/CodePad.html
 npm run map        # карта зависимостей модулей
 ```
 
-Правила работы с кодом, слои и типовые задачи — в [CLAUDE.md](CLAUDE.md) и скиллах `.claude/skills/`. План — [docs/ROADMAP.md](docs/ROADMAP.md).
+Правила работы с кодом, слои и типовые задачи — в [CLAUDE.md](CLAUDE.md) и папке `.claude/` (правила, скиллы, команды `/review`, `/verify`, `/fix-issue`, `/roadmap`, `/release`, субагенты и хуки для Claude Code). Личные настройки — в `CLAUDE.local.md` и `.claude/settings.local.json`, они не попадают в git. План — [docs/ROADMAP.md](docs/ROADMAP.md).
 
 Публикация: при каждом push в `main` GitHub Actions проверяет архитектуру, собирает `CodePad.html`, прогоняет тесты и выкладывает сайт на GitHub Pages
 (в настройках репозитория: **Settings → Pages → Source: GitHub Actions**).

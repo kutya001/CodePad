@@ -1,6 +1,6 @@
 # Устройство CodePad
 
-Документ для разработчиков и ИИ-агентов. Правила работы и команды — в [CLAUDE.md](../CLAUDE.md), план — в [ROADMAP.md](ROADMAP.md).
+Документ для разработчиков и ИИ-агентов. Коротко о проекте и командах — [CLAUDE.md](../CLAUDE.md), правила по темам — `.claude/rules/`, план — [ROADMAP.md](ROADMAP.md).
 
 ## Принцип
 
@@ -134,5 +134,6 @@ core       константы, утилиты, состояние, иконки,
 | Архитектура: подключение, имена, порядок загрузки, слои, версии, PWA | `tools/check.js` | `npm run check` |
 | Логика языков, кодировок, ZIP, схемы БД, правок ИИ | `tests/unit.test.js` | `npm test` |
 | Запуск всего приложения и однофайловой версии в jsdom | `tests/smoke.test.js` | `npm test` (после `npm run build`) |
+| Настройки Claude Code: JSON, хуки, команды, агенты, скиллы, правила | `tests/claude.test.js` | `npm test` |
 
 В CI (`.github/workflows/pages.yml`) всё это идёт перед публикацией; на pull request — без публикации.
