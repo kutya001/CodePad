@@ -25,6 +25,7 @@ async function init() {
     initWebPreview();
     setupDnD();
     window.addEventListener('keydown', onGlobalKey, true);
+    pwaInit();
     createEditor();
     await dbLoadAll();
     applyTheme(settings.theme);

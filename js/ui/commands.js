@@ -170,6 +170,7 @@ cmd('compareSaved', 'Сравнить с сохранённым', () => compareW
 cmd('settings', 'Настройки…', () => openSettings());
 cmd('shortcuts', 'Горячие клавиши', () => openShortcuts());
 cmd('about', 'О программе', () => openAbout());
+cmd('installApp', 'Установить как приложение', () => pwaInstall());
 cmd('nextTab', 'Следующая вкладка', () => cycleTab(1));
 cmd('prevTab', 'Предыдущая вкладка', () => cycleTab(-1));
 cmd('foldAll', 'Свернуть всё', trig('editor.foldAll'), { needsTab: true });

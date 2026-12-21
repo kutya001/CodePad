@@ -20,16 +20,21 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
       - name: Зависимости для тестов
-        run: npm install --no-audit --no-fund
-      - name: Модульные тесты
-        run: npm test
+        run: npm ci --no-audit --no-fund
+      - name: Проверка архитектуры
+        run: npm run check
       - name: Однофайловая сборка dist/CodePad.html
         run: python3 tools/build.py
+      - name: Тесты (логика, запуск приложения, однофайловая версия)
+        run: npm test
       - name: Подготовка сайта
         run: |
           mkdir -p _site
-          cp -r index.html css js _site/
+          cp -r index.html manifest.webmanifest sw.js icons css js _site/
           cp dist/CodePad.html _site/CodePad.html
           touch _site/.nojekyll
       - uses: actions/configure-pages@v6

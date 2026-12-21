@@ -1,0 +1,38 @@
+{
+  "name": "CodePad — редактор кода",
+  "short_name": "CodePad",
+  "description": "Редактор SQL, VBA, JSON, Markdown, HTML, CSS и JavaScript: проекты, ZIP, просмотр страниц и ИИ-помощник",
+  "lang": "ru",
+  "id": "./",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#111317",
+  "theme_color": "#16181d",
+  "categories": ["developer", "productivity", "utilities"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ],
+  "file_handlers": [
+    {
+      "action": "./",
+      "accept": {
+        "text/plain": [".sql", ".txt", ".log", ".bas", ".cls", ".frm", ".vba", ".vbs", ".csv", ".ini", ".yml", ".yaml", ".xml"],
+        "text/markdown": [".md", ".markdown"],
+        "application/json": [".json", ".jsonc"],
+        "text/html": [".html", ".htm"],
+        "text/css": [".css"],
+        "text/javascript": [".js", ".mjs"]
+      }
+    }
+  ],
+  "launch_handler": { "client_mode": "focus-existing" },
+  "shortcuts": [
+    { "name": "Новый SQL-файл", "url": "./?new=sql", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] },
+    { "name": "Новый Markdown", "url": "./?new=md", "icons": [{ "src": "icons/icon-192.png", "sizes": "192x192" }] }
+  ]
+}

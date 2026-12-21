@@ -1,0 +1,99 @@
+/* ============================================================
+   Установка как приложение (PWA) на компьютер и телефон:
+   service worker (работа без сети), кнопка «Установить»,
+   открытие файлов через «Открыть с помощью» установленного
+   приложения, ярлыки «Новый SQL / Markdown», узкий экран.
+   ============================================================ */
+const pwa = { prompt: null, installed: false };
+
+/** Приложение запущено как установленное (отдельное окно, а не вкладка) */
+function pwaStandalone() {
+  return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+}
+function pwaIsIOS() { return /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); }
+function pwaNarrow(px) { return !!(window.matchMedia && window.matchMedia(`(max-width: ${px}px)`).matches); }
+
+function pwaInit() {
+  pwa.installed = pwaStandalone();
+  document.body.classList.toggle('standalone', pwa.installed);
+  // работа без сети — только с http(s); у однофайловой версии с диска (file://) её нет
+  if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+    navigator.serviceWorker.register('sw.js').catch(e => console.warn('service worker:', e && e.message));
+  }
+  window.addEventListener('beforeinstallprompt', e => {
+    e.preventDefault();
+    pwa.prompt = e;
+    pwaRenderButton();
+  });
+  window.addEventListener('appinstalled', () => {
+    pwa.prompt = null; pwa.installed = true;
+    pwaRenderButton();
+    toast('CodePad установлен как приложение', 'ok', 2500);
+  });
+  // «Открыть с помощью → CodePad» у установленного приложения (Chrome, Edge)
+  if ('launchQueue' in window && window.launchQueue) {
+    window.launchQueue.setConsumer(async params => {
+      for (const h of params.files || []) { if (h.kind === 'file') await openFileHandle(h); }
+    });
+  }
+  // ярлыки значка: ./?new=sql, ./?new=md
+  const q = new URLSearchParams(location.search).get('new');
+  const map = { sql: 'newSql', md: 'newMd', json: 'newJson', html: 'newHtml', vba: 'newVba' };
+  if (q && map[q]) setTimeout(() => { runCmd(map[q]); history.replaceState(null, '', location.pathname); }, 0);
+  pwaMobileLayout();
+  // на телефоне касание редактора убирает выехавшие панели
+  $('#center').addEventListener('pointerdown', () => {
+    let changed = false;
+    if (pwaNarrow(640) && settings.sidebar) { settings.sidebar = false; changed = true; }
+    if (pwaNarrow(900) && settings.rightPanel) { settings.rightPanel = false; changed = true; }
+    if (changed) { saveSettings(); applyLayout(); }
+  }, true);
+  pwaRenderButton();
+}
+
+/** Узкий экран (телефон): панели проекта и структуры выезжают поверх редактора и при запуске скрыты */
+function pwaMobileLayout() {
+  if (pwaNarrow(900) && settings.rightPanel) settings.rightPanel = false;
+  if (pwaNarrow(640) && settings.sidebar) settings.sidebar = false;
+}
+/** После выбора файла в выезжающей панели на телефоне — убрать панель */
+function pwaAfterOpen() {
+  if (pwaNarrow(640) && settings.sidebar) { settings.sidebar = false; saveSettings(); applyLayout(); }
+}
+
+/** Кнопка «Установить» справа на панели инструментов — видна, когда браузер готов установить */
+function pwaRenderButton() {
+  const b = $('#btnInstall');
+  if (b) b.hidden = pwa.installed || !pwa.prompt;
+}
+
+async function pwaInstall() {
+  if (pwa.installed) { toast('CodePad уже открыт как установленное приложение', 'info', 2500); return; }
+  if (pwa.prompt) {
+    const p = pwa.prompt;
+    pwa.prompt = null;
+    p.prompt();
+    const r = await p.userChoice.catch(() => null);
+    if (r && r.outcome === 'accepted') pwa.installed = true;
+    pwaRenderButton();
+    return;
+  }
+  pwaInstallHelp();
+}
+
+/** Подсказка, когда браузер не показывает своё окно установки (Safari на iPhone, Firefox, файл с диска) */
+function pwaInstallHelp() {
+  const steps = [];
+  if (location.protocol === 'file:') steps.push('Установка работает с сайта, а не с файла на диске. Откройте ' + REPO_URL.replace('github.com/kutya001/CodePad', 'kutya001.github.io/CodePad/') + ' и нажмите «Установить» ещё раз.');
+  else if (pwaIsIOS()) steps.push('Откройте страницу в Safari.', 'Нажмите «Поделиться» (квадрат со стрелкой вверх).', 'Выберите «На экран «Домой»» и нажмите «Добавить».');
+  else if (/Android/i.test(navigator.userAgent)) steps.push('Откройте меню браузера (три точки справа вверху).', 'Выберите «Установить приложение» или «Добавить на главный экран».');
+  else steps.push('Chrome или Edge: значок установки в адресной строке справа (монитор со стрелкой) или меню ⋮ → «Установить CodePad…».', 'Firefox на компьютере не устанавливает сайты как приложения — откройте CodePad в Chrome или Edge.');
+  openModal({
+    width: 480,
+    title: 'Установить CodePad как приложение',
+    body: el('div', { class: 'modal-text' },
+      el('p', { text: 'Установленный CodePad открывается в своём окне без адресной строки, со значком на рабочем столе или главном экране телефона, и работает без интернета после первого запуска.' }),
+      el('ol', null, ...steps.map(s => el('li', { text: s })))),
+    buttons: [{ label: 'Понятно', primary: true, value: true }],
+  });
+}
