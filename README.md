@@ -7,6 +7,15 @@
 **Открыть:** https://kutya001.github.io/CodePad/
 Однофайловая версия (можно скачать и открывать без интернета-хостинга): https://kutya001.github.io/CodePad/CodePad.html
 
+## Установка как приложение
+
+CodePad устанавливается на компьютер и телефон как отдельное приложение (PWA): своё окно без адресной строки, значок на рабочем столе или главном экране, работа без интернета после первого запуска.
+
+- **Компьютер (Chrome, Edge):** кнопка **«Установить»** на панели инструментов или значок установки в адресной строке. Установленный CodePad открывает файлы `.sql`, `.md`, `.json`, `.bas`, `.html`… через «Открыть с помощью».
+- **Android (Chrome):** кнопка «Установить» или меню ⋮ → «Установить приложение».
+- **iPhone, iPad (Safari):** «Поделиться» → «На экран «Домой»».
+- **Справка → Установить как приложение** — подсказка для любого браузера. На узком экране панели проекта и структуры выезжают поверх редактора.
+
 ## Возможности
 
 **Проекты**
@@ -93,50 +102,60 @@ cd CodePad
 python3 -m http.server 8080     # откройте http://localhost:8080
 ```
 
-Можно открыть и `index.html` двойным щелчком (file://) — работает всё, кроме того, что некоторые браузеры не дают доступ к папкам со страниц `file://`. Однофайловая версия собирается командой `python3 tools/build.py` → `dist/CodePad.html`.
+Можно открыть и `index.html` двойным щелчком (file://) — работает всё, кроме того, что некоторые браузеры не дают доступ к папкам со страниц `file://`. Однофайловая версия собирается командой `npm run build` (`python3 tools/build.py`) → `dist/CodePad.html`. Установка как приложение и работа без сети доступны только с сайта или локального сервера (http/https), не из файла.
 
 Нужен интернет: редактор Monaco и библиотеки (marked, DOMPurify, highlight.js, sql-formatter, Mermaid, Emmet, vis-network) загружаются с CDN jsDelivr.
 
 ## Структура
 
 ```
-index.html              разметка окна, подключение стилей и скриптов
+index.html              разметка окна, подключение стилей и скриптов (по слоям)
+manifest.webmanifest    описание приложения для установки (PWA)
+sw.js                   service worker: работа без сети
+icons/                  значки приложения (tools/icons.py)
 css/
   theme.css             цвета тем и типов файлов
   base.css              кнопки, поля, меню, окна, тосты
-  layout.css            каркас: меню, панели, вкладки, строка состояния, приветствие
+  layout.css            каркас: меню, панели, вкладки, строка состояния, приветствие, телефон
   panels.css            дерево проекта, поиск, структура, JSON-дерево, проекты
   preview.css           просмотр Markdown и веб-страниц, консоль, сравнение
   ai.css                ИИ-помощник
   git.css               вкладка GitHub
   db.css                схема базы данных
-  dbx.css               обозреватель схемы: граф и ERD
-js/
-  core/                 utils (DOM, хранилища), icons, ui (окна, меню, тосты), zip
-  fs/                   encoding (кодировки), vfs (проекты в браузере), project (проект, дерево, поиск), templates
-  lang/                 types (типы файлов, языки, темы), sql, json, vba, markdown, web (HTML/CSS/JS, сборка страницы)
+  db-explorer.css       обозреватель схемы: граф и ERD
+js/                     слои снизу вверх:
+  core/                 config (версия, CDN), utils (DOM, хранилища), state (настройки и состояние), icons, ui (окна, меню, тосты), zip
+  lang/                 types (типы файлов, языки), sql, json, vba, markdown, web — логика без DOM
+  fs/                   encoding (кодировки), vfs (проекты в браузере), project (проект, файлы, ZIP), templates
   editor/               tabs (вкладки, сохранение, сессия), providers (Monaco: форматирование, подсказки, символы)
-  ai/                   providers (Claude, Gemini, OpenAI-совместимые, потоковые ответы, инструменты), assistant (чат, применение кода), memory (память проекта), files (правки файлов, упоминания, @), chats (история, режим «Чат», «В разработку»)
+  db/                   schema (выгрузка, разбор, заметки, поиск, проверка, инструменты ИИ), ui (окно схемы, подсказки, панель), explorer (граф и ERD)
+  ai/                   providers (Claude, Gemini, OpenAI-совместимые, потоки, инструменты), assistant (чат), memory (память AI/), files (правки файлов, @), chats (история, «Чат», «В разработку»)
   git/                  github (API, статус, отправка, получение, публикация), panel (вкладка GitHub)
-  db/                   schema (запрос выгрузки, разбор, хранение в проекте, заметки, поиск, проверка, инструменты ИИ), ui (окно схемы, подсказки, панель), explorer (граф и ERD)
-  ui/                   commands, chrome (меню, панели, вкладки, статус), outline, preview, diff, dialogs, layout, projects
+  ui/                   commands, chrome (меню, панели, вкладки, статус), tree (дерево проекта), search (поиск в файлах, Ctrl+P), outline, preview, diff, dialogs, layout, projects, pwa (установка)
   app.js                запуск: загрузка Monaco, сборка интерфейса
-tests/                  модульные тесты (node --test)
-tools/build.py          сборка однофайловой версии
-.github/workflows/      тесты и публикация на GitHub Pages
+tests/                  unit.test.js — логика в Node, smoke.test.js — запуск приложения в jsdom, load.js — загрузчик модулей
+tools/                  check.js — проверка архитектуры, build.py — однофайловая сборка, icons.py — значки
+docs/                   ARCHITECTURE.md — устройство, ROADMAP.md — план развития
+CLAUDE.md, .claude/     инструкция и скиллы для работы с репозиторием с помощью ИИ
+.github/workflows/      проверки, тесты и публикация на GitHub Pages
 ```
 
-Скрипты подключаются обычными `<script>` и делят общую область видимости — поэтому проект работает и с GitHub Pages, и из файла, без сборщика.
+Скрипты подключаются обычными `<script>` и делят общую область видимости — поэтому проект работает и с GitHub Pages, и из файла, без сборщика. Порядок и правила слоёв проверяет `npm run check`, подробности — в [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Разработка
 
 ```bash
-npm install        # только для тестов (sql-formatter)
-npm test           # модульные тесты логики: SQL, JSON, VBA, Markdown, кодировки, ZIP, HTML/CSS/JS, схема БД
-python3 tools/build.py
+npm ci             # только для проверок и тестов (sql-formatter, jsdom, acorn)
+npm run verify     # всё сразу: проверка архитектуры, сборка, тесты
+npm run check      # проверка архитектуры: подключение модулей, имена, слои, версии
+npm test           # логика SQL, JSON, VBA, Markdown, кодировок, ZIP, HTML/CSS/JS, схемы БД + запуск приложения в jsdom
+npm run build      # dist/CodePad.html
+npm run map        # карта зависимостей модулей
 ```
 
-Публикация: при каждом push в `main` GitHub Actions прогоняет тесты, собирает `CodePad.html` и выкладывает сайт на GitHub Pages
+Правила работы с кодом, слои и типовые задачи — в [CLAUDE.md](CLAUDE.md) и скиллах `.claude/skills/`. План — [docs/ROADMAP.md](docs/ROADMAP.md).
+
+Публикация: при каждом push в `main` GitHub Actions проверяет архитектуру, собирает `CodePad.html`, прогоняет тесты и выкладывает сайт на GitHub Pages
 (в настройках репозитория: **Settings → Pages → Source: GitHub Actions**).
 
 ## Горячие клавиши

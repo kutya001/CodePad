@@ -1,17 +1,28 @@
-/* Загружает модули CodePad (обычные браузерные скрипты) в изолированный контекст Node */
+/* Загружает модули CodePad (обычные браузерные скрипты) в изолированный контекст Node.
+   Порядок берётся из index.html — тот же, что в браузере. Загружаются только модули
+   без DOM и Monaco (слой логики): их список — HEADLESS. */
 'use strict';
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
 
 const ROOT = path.join(__dirname, '..');
-const FILES = [
-  'js/core/utils.js', 'js/core/zip.js', 'js/fs/encoding.js', 'js/lang/types.js',
-  'js/lang/sql.js', 'js/lang/json.js', 'js/lang/vba.js', 'js/lang/markdown.js', 'js/lang/web.js', 'js/db/schema.js',
-  'js/ai/providers.js', 'js/ai/memory.js', 'js/ai/files.js',
-];
+const HEADLESS = new Set([
+  'js/core/config.js', 'js/core/utils.js', 'js/core/state.js', 'js/core/zip.js', 'js/fs/encoding.js',
+  'js/lang/types.js', 'js/lang/sql.js', 'js/lang/json.js', 'js/lang/vba.js', 'js/lang/markdown.js', 'js/lang/web.js',
+  'js/db/schema.js', 'js/ai/providers.js', 'js/ai/memory.js', 'js/ai/files.js',
+]);
+
+/** Скрипты из index.html в порядке подключения */
+function scriptOrder() {
+  const html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+  return [...html.matchAll(/<script src="(js\/[^"]+)"><\/script>/g)].map(m => m[1]);
+}
 
 function load() {
+  const order = scriptOrder();
+  const missing = [...HEADLESS].filter(f => !order.includes(f));
+  if (missing.length) throw new Error('В index.html нет модулей: ' + missing.join(', '));
   const store = new Map();
   const ctx = {
     console, TextEncoder, TextDecoder, Blob, Response, URL, setTimeout, clearTimeout,
@@ -25,11 +36,9 @@ function load() {
   ctx.window = ctx;
   ctx.globalThis = ctx;
   vm.createContext(ctx);
-  // настройки, которые в браузере объявляет project.js
-  vm.runInContext("var settings = { vbaEncoding: 'windows-1251', defaultEol: 'LF' };", ctx);
-  // заглушки для правок файлов ИИ (в браузере — tabs.js, project.js, assistant.js)
-  vm.runInContext("var normEol = s => s.replace(/\\r\\n?/g, '\\n'); var ai = { staged: null, stagedTo: null }; var state = { project: null }; var testFiles = new Map(); async function readProjectText(p) { return testFiles.has(p) ? testFiles.get(p) : null; }", ctx);
-  for (const f of FILES) vm.runInContext(fs.readFileSync(path.join(ROOT, f), 'utf8'), ctx, { filename: f });
+  // заглушки для правок файлов ИИ (в браузере — editor/tabs.js, fs/project.js, ai/assistant.js)
+  vm.runInContext("var normEol = s => s.replace(/\\r\\n?/g, '\\n'); var ai = { staged: null, stagedTo: null }; var testFiles = new Map(); async function readProjectText(p) { return testFiles.has(p) ? testFiles.get(p) : null; }", ctx);
+  for (const f of order.filter(f => HEADLESS.has(f))) vm.runInContext(fs.readFileSync(path.join(ROOT, f), 'utf8'), ctx, { filename: f });
   return new Proxy({}, { get: (_, name) => vm.runInContext(String(name), ctx) });
 }
-module.exports = { load };
+module.exports = { load, scriptOrder, HEADLESS, ROOT };

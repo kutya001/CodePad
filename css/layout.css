@@ -166,5 +166,6 @@ button.sb-item:hover { background: var(--hover); color: var(--text); }
 /* ---------- Адаптивность ---------- */
 @media (max-width: 1280px) { #mainTools .tb-label { display: none; } .tb-label.opt, .seg-btn .tb-label { display: none; } }
 @media (max-width: 1100px) { .type-tools .tb-label:not(.tb-more .tb-label) { display: none; } }
-@media (max-width: 900px) { #rightPanel, #splitRight { display: none !important; } .brand span { display: none; } .wl-grid { grid-template-columns: 1fr 1fr; } .wl-grid.files { grid-template-columns: repeat(3, 1fr); } .wl-cols { grid-template-columns: 1fr; } }
-@media (max-width: 640px) { #sidebar, #splitLeft { display: none !important; } .set-row { grid-template-columns: 1fr; } .shortcuts { grid-template-columns: 1fr; } }
+/* Узкий экран (телефон, установленное приложение): панели выезжают поверх редактора */
+@media (max-width: 900px) { #splitRight { display: none !important; } #rightPanel, #rightPanel.ai-mode { position: fixed; top: 0; right: 0; bottom: 0; z-index: 700; width: min(var(--rp-w), 92vw) !important; box-shadow: var(--shadow); border-left: 1px solid var(--border2); } .brand span { display: none; } .wl-grid { grid-template-columns: 1fr 1fr; } .wl-grid.files { grid-template-columns: repeat(3, 1fr); } .wl-cols { grid-template-columns: 1fr; } }
+@media (max-width: 640px) { #splitLeft { display: none !important; } #sidebar { position: fixed; top: 0; left: 0; bottom: 0; z-index: 700; width: min(var(--sb-w), 86vw) !important; box-shadow: var(--shadow); border-right: 1px solid var(--border2); } #statusbar .sb-path, #sbLines { display: none; } .set-row { grid-template-columns: 1fr; } .shortcuts { grid-template-columns: 1fr; } }

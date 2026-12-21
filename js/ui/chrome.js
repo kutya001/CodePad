@@ -168,6 +168,7 @@ const MENUS = {
   'Справка': () => [
     mi('shortcuts', { icon: 'keyboard' }),
     { label: 'Исходный код на GitHub', icon: 'github', run: () => window.open(REPO_URL, '_blank', 'noopener') },
+    mi('installApp', { icon: 'download', label: 'Установить как приложение…', disabled: pwa.installed }),
     { sep: true },
     mi('about', { icon: 'info' }),
   ],
@@ -246,6 +247,7 @@ function buildMainToolbar() {
     tbBtn({ cmd: 'replace', icon: 'replace', title: 'Заменить (Ctrl+H)' }),
   ));
   right.append(el('div', { class: 'tb-row' },
+    tbBtn({ cmd: 'installApp', icon: 'download', label: 'Установить', id: 'btnInstall', title: 'Установить CodePad как приложение на компьютер или телефон' }),
     tbBtn({ cmd: 'aiChat', icon: 'sparkles', label: 'ИИ', cls: 'ai-btn', id: 'btnAi', title: 'ИИ-помощник: чат по коду и проекту (Ctrl+L)' }),
     el('div', { class: 'tb-sep' }),
     tbBtn({ cmd: 'wordWrap', icon: 'wrap', id: 'btnWrap', title: 'Перенос строк (Alt+Z)' }),
@@ -254,6 +256,7 @@ function buildMainToolbar() {
     tbBtn({ cmd: 'cycleTheme', icon: 'moon', id: 'btnTheme', title: 'Сменить тему: тёмная → светлая → классическая' }),
     tbBtn({ cmd: 'settings', icon: 'settings', title: 'Настройки (Ctrl+,)' }),
   ));
+  pwaRenderButton();
 }
 function renderToolbar() {
   const host = $('#typeTools');

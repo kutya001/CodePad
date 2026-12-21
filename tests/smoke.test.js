@@ -1,0 +1,142 @@
+/* Дымовой тест: всё приложение запускается в jsdom.
+   Скрипты подключаются в порядке index.html, Monaco и библиотеки с CDN
+   заменены заглушками. Проверяет, что модули загружаются без ошибок,
+   init() строит интерфейс, а основные команды открывают окна и вкладки. */
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const path = require('path');
+const { JSDOM, VirtualConsole } = require('jsdom');
+const { scriptOrder, ROOT } = require('./load.js');
+
+/** Заглушка «на всё»: любое свойство и любой вызов дают новую заглушку */
+function universal(name = 'stub', own = {}) {
+  const fn = function () { };
+  Object.assign(fn, own);
+  return new Proxy(fn, {
+    get(t, k) {
+      if (k === Symbol.toPrimitive) return () => '';
+      if (k === 'then') return undefined; // не thenable
+      if (k === Symbol.iterator) return function* () { };
+      if (k === 'toString' || k === 'valueOf') return () => '';
+      if (!(k in t)) t[k] = universal(name + '.' + String(k));
+      return t[k];
+    },
+    apply: () => universal(name + '()'),
+    construct: () => universal('new ' + name),
+  });
+}
+
+/** Monaco: заглушка «на всё», но модели и редактор хранят настоящий текст */
+function fakeMonaco() {
+  const range = () => ({ startLineNumber: 1, startColumn: 1, endLineNumber: 1, endColumn: 1 });
+  const model = (value = '', lang = 'plaintext') => {
+    let v = String(value), ver = 1;
+    const lines = () => v.split('\n');
+    return universal('model', {
+      getValue: () => v, setValue: x => { v = String(x); ver++; }, getLanguageId: () => lang,
+      getLineCount: () => lines().length, getLineContent: n => lines()[n - 1] || '', getLineMaxColumn: n => (lines()[n - 1] || '').length + 1,
+      getFullModelRange: range, getValueInRange: () => '', getVersionId: () => ver, getAlternativeVersionId: () => ver,
+      getEOL: () => '\n', isDisposed: () => false, getOffsetAt: () => 0, getPositionAt: () => ({ lineNumber: 1, column: 1 }),
+      getWordAtPosition: () => null, findMatches: () => [], getLinesContent: () => lines(),
+    });
+  };
+  let cur = null;
+  const editor = universal('editor', {
+    getModel: () => cur, setModel: m => { cur = m; }, getValue: () => cur ? cur.getValue() : '',
+    getPosition: () => ({ lineNumber: 1, column: 1 }), getSelection: () => Object.assign(range(), { isEmpty: () => true }),
+    getSelections: () => [], getScrollTop: () => 0, getScrollLeft: () => 0, saveViewState: () => null,
+  });
+  return universal('monaco', { editor: universal('monaco.editor', { create: () => editor, createModel: model, getModels: () => [] }) });
+}
+
+/** Окно браузера с заглушками внешних библиотек. single — однофайловая сборка dist/CodePad.html */
+async function boot({ single = false } = {}) {
+  const src = single ? 'dist/CodePad.html' : 'index.html';
+  let html = fs.readFileSync(path.join(ROOT, src), 'utf8')
+    .replace(/<script src="https?:[^"]+"><\/script>/g, '')
+    .replace(/<link rel="stylesheet"[^>]*>/g, '');
+  if (!single) html = html.replace(/<script src="js\/[^"]+"><\/script>/g, '');
+  const errors = [];
+  const vc = new VirtualConsole();
+  vc.on('error', (...a) => errors.push(a.map(String).join(' ')));
+  vc.on('jsdomError', e => errors.push(String(e && (e.stack || e.message) || e)));
+  const dom = new JSDOM(html, {
+    url: 'http://localhost:8080/', runScripts: 'dangerously', pretendToBeVisual: true, virtualConsole: vc,
+    beforeParse(w) {
+      const { indexedDB, IDBKeyRange } = require('fake-indexeddb');
+      Object.assign(w, { indexedDB, IDBKeyRange, TextEncoder, TextDecoder, CompressionStream, DecompressionStream, structuredClone });
+      w.matchMedia = () => ({ matches: false, addEventListener() { }, removeEventListener() { }, addListener() { }, removeListener() { } });
+      w.ResizeObserver = class { observe() { } unobserve() { } disconnect() { } };
+      w.IntersectionObserver = w.ResizeObserver;
+      w.HTMLCanvasElement.prototype.getContext = () => universal('ctx');
+      w.scrollTo = () => { };
+      w.Element.prototype.scrollIntoView = function () { };
+      // библиотеки с CDN — те же версии, что подключает index.html
+      w.marked = require('marked');
+      w.DOMPurify = require('dompurify')(w);
+      w.hljs = universal('hljs');
+      w.sqlFormatter = require('sql-formatter');
+      w.monaco = fakeMonaco();
+      w.require = Object.assign((deps, ok) => setTimeout(() => ok(w.monaco), 0), { config() { } });
+      w.addEventListener('error', e => errors.push('error: ' + (e.error && e.error.stack || e.message)));
+      w.addEventListener('unhandledrejection', e => errors.push('unhandledrejection: ' + (e.reason && e.reason.stack || e.reason)));
+    },
+  });
+  const w = dom.window;
+  if (!single) for (const f of scriptOrder()) {
+    // как <script> в браузере: общая глобальная область для const/let всех модулей
+    const s = w.document.createElement('script');
+    s.textContent = fs.readFileSync(path.join(ROOT, f), 'utf8') + '\n//# sourceURL=' + f;
+    w.document.body.append(s);
+  }
+  // дождаться init(): заставка #boot убирается после запуска
+  for (let i = 0; i < 100 && w.document.querySelector('#boot:not(.hide)'); i++) await new Promise(r => setTimeout(r, 20));
+  return { w, errors, dom };
+}
+
+test('Запуск: модули загружаются, init() строит интерфейс', async () => {
+  const { w, errors, dom } = await boot();
+  try {
+    assert.deepEqual(errors, []);
+    assert.equal(typeof w.CodePad, 'object', 'window.CodePad не объявлен');
+    const boot = w.document.querySelector('#boot');
+    assert.ok(!boot || boot.classList.contains('hide'), 'заставка не убрана — init() не завершился: ' + (boot && boot.textContent.trim()));
+    assert.ok(w.document.querySelectorAll('#menus > *').length >= 4, 'меню не построено');
+    assert.ok(w.document.querySelectorAll('#mainTools button').length > 3, 'панель инструментов не построена');
+  } finally { dom.window.close(); }
+});
+
+test('Запуск: окна и новые файлы всех типов открываются без ошибок', async () => {
+  const { w, errors, dom } = await boot();
+  try {
+    const run = async id => { await w.runCmd(id); await new Promise(r => setTimeout(r, 30)); };
+    for (const id of ['newSql', 'newMd', 'newJson', 'newVba', 'newHtml', 'newCss', 'newJs', 'newText']) await run(id);
+    assert.equal(w.eval('state').tabs.length, 8, 'открыто вкладок: ' + w.eval('state').tabs.length);
+    assert.deepEqual([...w.eval('state').tabs.map(t => t.type)], ['sql', 'md', 'json', 'vba', 'html', 'css', 'js', 'text']);
+    for (const t of [...w.eval('state').tabs]) { w.activateTab(t); await new Promise(r => setTimeout(r, 10)); }
+    let opened = 0;
+    // окна ждут ответа пользователя — не ждём их, только проверяем, что открылись
+    for (const id of ['settings', 'about', 'shortcuts', 'aiSettings', 'palette', 'projects', 'newProject', 'dbSchema', 'aiChat', 'ghPanel', 'installApp']) {
+      w.runCmd(id);
+      await new Promise(r => setTimeout(r, 30));
+      if (w.document.querySelector('.modal-back, .palette, .palette-back, #paneAi:not([hidden]), #paneGit:not([hidden])')) opened++;
+      w.document.dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      w.document.querySelectorAll('.modal-back').forEach(n => n.remove());
+    }
+    assert.ok(opened >= 6, 'открылось окон: ' + opened);
+    assert.deepEqual(errors, []);
+  } finally { dom.window.close(); }
+});
+
+test('Однофайловая версия dist/CodePad.html запускается', async t => {
+  if (!fs.existsSync(path.join(ROOT, 'dist/CodePad.html'))) { t.skip('нет dist/CodePad.html — сначала npm run build'); return; }
+  const { w, errors, dom } = await boot({ single: true });
+  try {
+    assert.deepEqual(errors, []);
+    const boot = w.document.querySelector('#boot');
+    assert.ok(!boot || boot.classList.contains('hide'), 'init() не завершился');
+    assert.ok(w.document.querySelectorAll('#menus > *').length >= 4, 'меню не построено');
+  } finally { dom.window.close(); }
+});

@@ -3,14 +3,6 @@
    Общие утилиты: DOM, строки, пути, хранилища (localStorage, IndexedDB)
    Все скрипты подключаются обычными <script> и делят глобальную область.
    ============================================================ */
-const CDN = 'https://cdn.jsdelivr.net/npm/';
-const MONACO_BASE = CDN + 'monaco-editor@0.52.2/min/';
-const MERMAID_URL = CDN + 'mermaid@10.9.1/dist/mermaid.esm.min.mjs';
-const EMMET_URL = CDN + 'emmet-monaco-es@5.7.0/dist/emmet-monaco.min.js';
-const APP_NAME = 'CodePad';
-const APP_VERSION = '2.6';
-const REPO_URL = 'https://github.com/kutya001/CodePad';
-
 const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
 
