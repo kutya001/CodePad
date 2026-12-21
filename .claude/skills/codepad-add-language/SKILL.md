@@ -5,7 +5,7 @@ description: Добавить в CodePad новый тип файла или я�
 
 # Новый тип файла в CodePad
 
-Сначала прочитай `CLAUDE.md` и раздел «Точки расширения» в `docs/ARCHITECTURE.md`. Ниже `xx` — id нового типа (коротко, латиницей: `py`, `yaml`, `ps`).
+Сначала прочитай `CLAUDE.md`, `.claude/rules/architecture.md`, `.claude/rules/code-style.md` и раздел «Точки расширения» в `docs/ARCHITECTURE.md`. Ниже `xx` — id нового типа (коротко, латиницей: `py`, `yaml`, `ps`).
 
 ## 0. Решить объём
 
