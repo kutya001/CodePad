@@ -8,7 +8,7 @@
    - Запросы к ИИ-сервисам, GitHub и всем остальным адресам не трогаются.
    Версию держите равной APP_VERSION (npm run check сверяет).
    ============================================================ */
-const SW_VERSION = '2.7';
+const SW_VERSION = '2.8';
 const SHELL_CACHE = 'codepad-shell-' + SW_VERSION;
 const CDN_CACHE = 'codepad-cdn-v1';
 const CDN_HOST = 'cdn.jsdelivr.net';

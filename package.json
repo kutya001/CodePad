@@ -1,6 +1,6 @@
 {
   "name": "codepad",
-  "version": "2.7.0",
+  "version": "2.8.0",
   "private": true,
   "description": "CodePad — редактор SQL, VBA, JSON, Markdown, HTML/CSS/JS в браузере: проекты, ZIP, просмотр страниц и ИИ-помощник",
   "license": "MIT",

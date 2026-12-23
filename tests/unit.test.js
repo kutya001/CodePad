@@ -116,6 +116,30 @@ test('Кодировки: Windows-1251, BOM, UTF-16', () => {
   assert.equal(C.detectEol('a\nb'), 'LF');
 });
 
+test('Кодировки: DOS 866 отличается от Windows-1251', () => {
+  const s = "' Процедура выгрузки данных в отчёт\r\n";
+  assert.equal(C.detectEncoding(C.encodeText(s, 'cp866').bytes, 'bas'), 'cp866');
+  assert.equal(C.detectEncoding(C.encodeText(s, 'windows-1251').bytes, 'bas'), 'windows-1251');
+  assert.equal(C.detectEncoding(C.encodeText('«Ё» — № «да» «Ё» «Ё» «Ё»', 'windows-1251').bytes, 'bas') , 'windows-1251');
+});
+test('Кодировки: модули VBA сохраняются в Windows-1251', () => {
+  assert.equal(C.encodingForSave('Привет', 'utf-8', 'bas', 'windows-1251'), 'windows-1251');
+  assert.equal(C.encodingForSave('Привет', 'utf-16le', 'cls', 'windows-1251'), 'windows-1251');
+  assert.equal(C.encodingForSave('Привет', 'utf-8', 'bas', 'utf-8'), 'utf-8', 'настройка важнее');
+  assert.equal(C.encodingForSave('Өмүр', 'utf-8', 'bas', 'windows-1251'), 'utf-8', 'символы не теряются');
+  assert.equal(C.encodingForSave('Привет', 'utf-8', 'sql', 'windows-1251'), 'utf-8');
+});
+test('VBA: буфер обмена для VBE при любой раскладке', () => {
+  assert.equal(C.vbaKeyLayout({ code: 'KeyC', key: 'с' }), 'cyr');
+  assert.equal(C.vbaKeyLayout({ code: 'KeyC', key: 'c' }), 'lat');
+  assert.equal(C.vbaKeyLayout({ code: 'ControlLeft', key: 'Control' }), null);
+  assert.equal(C.vbaClipText('Привет', 'cyr'), 'Привет');
+  const s = 'MsgBox "Ёлка №5, Привет"';
+  // что сделает Windows при английской раскладке: Юникод → 1252; VBE читает эти байты как 1251
+  assert.equal(C.decodeBytes(Uint8Array.from(Buffer.from(C.vbaClipText(s, 'lat'), 'latin1')), 'windows-1251'), s);
+  assert.equal(C.vbaCodeForVbe('Attribute VB_Name = "М1"\nOption Explicit\nSub A()\nAttribute A.VB_Description = "x"\nEnd Sub'), 'Option Explicit\r\nSub A()\r\nEnd Sub');
+});
+
 /* ---------- ZIP ---------- */
 test('ZIP: упаковка и распаковка с кириллицей и пустой папкой', async () => {
   const html = '<h1>Привет</h1>'.repeat(50);
