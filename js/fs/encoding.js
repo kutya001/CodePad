@@ -11,6 +11,8 @@ const ENCODINGS = [
 ];
 const ENC_SHORT = { 'utf-8': 'UTF-8', 'utf-8-bom': 'UTF-8 BOM', 'windows-1251': 'Windows-1251', 'utf-16le': 'UTF-16 LE', 'utf-16be': 'UTF-16 BE', 'cp866': 'OEM 866' };
 const VBA_EXTS = new Set(['bas', 'cls', 'frm', 'vba', 'vbs', 'dcm']);
+/** Файлы, которые импортирует редактор VBA (VBE): он читает их только в ANSI */
+const VBE_IMPORT_EXTS = new Set(['bas', 'cls', 'frm', 'dcm']);
 
 const _sbTables = {};
 function singleByteTable(label) {
@@ -50,7 +52,23 @@ function detectEncoding(bytes, ext = '') {
   for (let i = 0; i < b.length; i++) if (b[i] > 127) { ascii = false; break; }
   if (ascii) return VBA_EXTS.has(ext) ? 'windows-1251' : 'utf-8';
   try { new TextDecoder('utf-8', { fatal: true }).decode(b); return 'utf-8'; }
-  catch { return 'windows-1251'; }
+  catch { return looksLikeCp866(b) ? 'cp866' : 'windows-1251'; }
+}
+/** DOS или Windows: строчные «а–п» в 866 — байты A0–AF, в 1251 там редкие знаки; заглавные 1251 (C0–DF) в 866 — рамки */
+function looksLikeCp866(b) {
+  let dos = 0, win = 0;
+  for (let i = 0; i < b.length; i++) {
+    const c = b[i];
+    if (c === 0xA0 || c === 0xA7 || c === 0xA8 || c === 0xA9 || c === 0xAB || c === 0xAE) continue; // в 1251: неразрывный пробел § Ё © « ®
+    if (c >= 0xA1 && c <= 0xAF) dos++;
+    else if (c >= 0xC0 && c <= 0xDF || c >= 0xF2) win++;
+  }
+  return dos >= 4 && dos > win * 2;
+}
+/** В какой кодировке сохранять файл: модули VBA — в той, что ждёт VBE (настройка), если все символы в неё помещаются */
+function encodingForSave(text, enc, ext, vbaEncoding) {
+  if (!VBE_IMPORT_EXTS.has(ext) || vbaEncoding !== 'windows-1251' || enc === 'windows-1251') return enc;
+  return unencodableChars(text, 'windows-1251').length ? enc : 'windows-1251';
 }
 
 function decodeBytes(bytes, enc) {
@@ -117,3 +135,8 @@ function detectEol(text) {
 
 /** Текст файла по байтам: кодировка определяется автоматически */
 function bytesToText(bytes, name = '') { return decodeBytes(bytes, detectEncoding(bytes, extOf(name))); }
+/** Текст для вставки в VBE (почему так — в js/lang/vba.js): при латинской раскладке — такой, чтобы после перевода в 1252 получились байты 1251 */
+function vbaClipText(text, layout) {
+  if (layout !== 'lat') return text;
+  return new TextDecoder('windows-1252').decode(encodeText(text, 'windows-1251').bytes);
+}

@@ -57,6 +57,18 @@ async function readHandleText(handle) {
   return { file, bytes, enc, text: decodeBytes(bytes, enc) };
 }
 
+/** Модуль VBA не в той кодировке, что ждёт VBE: вкладка помечается изменённой, сохранение переведёт файл */
+function tabFixVbaEncoding(tab) {
+  const was = tab.encoding, to = encodingForSave(tab.model.getValue(), was, extOf(tab.name), settings.vbaEncoding);
+  if (to === was) return;
+  tab.encoding = to;
+  let ascii = true;
+  for (const b of tab.rawBytes || []) if (b > 127) { ascii = false; break; }
+  if (ascii) return; // без кириллицы байты файла те же
+  tab.metaDirty = true;
+  toast(`«${tab.name}» на диске в ${ENC_SHORT[was]} — при импорте в VBE будут «кракозябры». Сохраните файл (${kbd('Ctrl+S')}): он запишется в ${ENC_SHORT[to]}`, 'warn', 8000);
+}
+
 async function openFileHandle(handle, o = {}) {
   const pid = o.path ? (state.project ? state.project.id : null) : null;
   for (const t of state.tabs) {
@@ -91,6 +103,7 @@ async function openFileHandle(handle, o = {}) {
       ? `«${tab.name}»: восстановлен черновик, но файл тоже менялся — проверьте через «Сравнить с сохранённым»`
       : `«${tab.name}»: восстановлены несохранённые изменения`, changed ? 'warn' : 'info', 5000);
   }
+  tabFixVbaEncoding(tab);
   if (o.activate !== false) activateTab(tab); else renderTabs();
   renderTreeMarks(); saveSessionSoon();
   return tab;
@@ -123,6 +136,7 @@ async function openPlainFile(file) {
   if (isProbablyBinary(bytes) && !enc.startsWith('utf-16')) { toast(`«${file.name}» — двоичный файл`, 'warn'); return; }
   const text = decodeBytes(bytes, enc);
   const t = createTab({ name: file.name, text, encoding: enc, eol: detectEol(text) || fileDefaults(typeFor(file.name)).eol, rawBytes: bytes });
+  tabFixVbaEncoding(t);
   activateTab(t);
 }
 function newUntitled(type, text) {
@@ -471,6 +485,7 @@ async function checkExternal(tab) {
   } finally { tab._checking = false; }
 }
 function reloadTabFromBytes(tab, bytes, lastModified, enc) {
+  const auto = !enc;
   enc = enc || detectEncoding(bytes, extOf(tab.name));
   const text = decodeBytes(bytes, enc);
   tab.encoding = enc;
@@ -480,6 +495,7 @@ function reloadTabFromBytes(tab, bytes, lastModified, enc) {
   if (vs) editor.restoreViewState(vs);
   if (lastModified) tab.lastModified = lastModified;
   markSaved(tab, tab.model.getValue(), bytes);
+  if (auto) { tabFixVbaEncoding(tab); renderTabs(); updateStatus(); }
   if (tab === state.active) analyzeActive();
 }
 async function checkAllExternal() { for (const t of state.tabs.slice()) await checkExternal(t); }

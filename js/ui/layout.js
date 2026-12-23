@@ -133,6 +133,7 @@ function onGlobalKey(e) {
   if (id === 'viewCycle' && !(t && VIEW_TYPES.has(t.type))) return;
   if (id === 'webConsole' && !(t && previewKind(t) === 'web')) return;
   if (id === 'aiEdit' && !t) return;
+  if (id === 'vbaCopyVbe' && !(t && t.type === 'vba')) return;
   if (id === 'formatDoc' && (!t || !inEditor && a !== document.body)) return;
   if (isDiffOpen() && ['formatDoc', 'aiEdit', 'webRun'].includes(id)) return;
   e.preventDefault(); e.stopPropagation();

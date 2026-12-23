@@ -24,6 +24,7 @@ async function init() {
     setupSplitters();
     initWebPreview();
     setupDnD();
+    vbaClipInit(); // раньше onGlobalKey: команда должна знать раскладку нажатой клавиши
     window.addEventListener('keydown', onGlobalKey, true);
     pwaInit();
     createEditor();

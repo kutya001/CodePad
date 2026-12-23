@@ -297,6 +297,44 @@ cmd('vbaOptionExplicit', 'VBA: Добавить Option Explicit', () => {
   editor.pushUndoStop();
   toast('Добавлено «Option Explicit»', 'ok', 1400);
 }, { needsTab: true });
+const vbaClip = { layout: null, at: 0, hinted: false };
+/** Следит за раскладкой по нажатиям букв и предупреждает, если обычное копирование испортит кириллицу в VBE */
+function vbaClipInit() {
+  window.addEventListener('keydown', e => { const l = vbaKeyLayout(e); if (l) { vbaClip.layout = l; vbaClip.at = Date.now(); } }, true);
+  document.addEventListener('copy', () => {
+    const t = state.active, a = document.activeElement;
+    if (!isWindows || vbaClip.hinted || !t || t.type !== 'vba' || vbaClip.layout !== 'lat' || !(a && a.closest && a.closest('.monaco-editor'))) return;
+    if (!/[^\x00-\x7F]/.test(t.model.getValueInRange(editor.getSelection()))) return;
+    vbaClip.hinted = true;
+    toast('Раскладка английская: в редакторе VBA кириллица вставится «кракозябрами». Для вставки в VBE копируйте через Ctrl+Alt+C', 'warn', 8000);
+  }, true);
+}
+/** Раскладка сейчас: по только что нажатой клавише, иначе просим нажать Ctrl+C (после щелчка мышью её не узнать) */
+function vbaAskLayout() {
+  if (vbaClip.layout && Date.now() - vbaClip.at < 1500) return Promise.resolve(vbaClip.layout);
+  let onKey;
+  return openModal({
+    title: 'Копировать для VBE',
+    body: el('div', { class: 'modal-text', text: 'Нажмите Ctrl+C — раскладка клавиатуры определится сама, и русский текст вставится в редактор VBA правильно.\nВ следующий раз можно сразу нажать Ctrl+Alt+C.' }),
+    buttons: [{ label: 'Отмена', value: null }],
+    onOpen: ({ close }) => {
+      onKey = e => { if (e.code !== 'KeyC' || !(e.ctrlKey || e.metaKey)) return; e.preventDefault(); const l = vbaKeyLayout(e); if (l) close(l); };
+      window.addEventListener('keydown', onKey, true);
+    }
+  }).finally(() => window.removeEventListener('keydown', onKey, true));
+}
+cmd('vbaCopyVbe', 'VBA: Копировать для VBE', async () => {
+  const t = state.active, sel = editor.getSelection();
+  if (t.type !== 'vba') { toast('Команда — для модулей VBA', 'info', 1800); return; }
+  const code = vbaCodeForVbe(sel && !sel.isEmpty() ? t.model.getValueInRange(sel) : t.model.getValue());
+  const layout = isWindows && /[^\x00-\x7F]/.test(code) ? await vbaAskLayout() : 'cyr';
+  if (!layout) return;
+  const bad = unencodableChars(code, 'windows-1251');
+  if (!await copyText(vbaClipText(code, layout))) { toast('Не удалось скопировать', 'error'); return; }
+  if (bad.length) toast(`Скопировано, но этих символов нет в Windows-1251, в VBE вместо них будет «?»: ${bad.join(' ')}`, 'warn', 7000);
+  else if (layout === 'lat') toast('Скопировано для VBE. Вставляйте только в редактор VBA — в других программах русский текст будет нечитаемым', 'ok', 5000);
+  else toast('Скопировано для VBE', 'ok', 1500);
+}, { needsTab: true });
 function vbaCommentLines(add) {
   const m = editor.getModel(), sel = editor.getSelection();
   const s = sel.startLineNumber, e = sel.endColumn === 1 && sel.endLineNumber > s ? sel.endLineNumber - 1 : sel.endLineNumber;
@@ -527,6 +565,7 @@ const TOOLBARS = {
     { sep: true },
     { icon: 'code', label: 'Сниппеты', show: true, title: 'Вставить готовый шаблон', menuOnly: () => snippetMenu(VBA_SNIPPETS) },
     { sep: true },
+    { cmd: 'vbaCopyVbe', icon: 'copy', label: 'Для VBE', show: true, title: 'Копировать выделение или весь модуль для вставки в редактор VBA — без «кракозябр» (Ctrl+Alt+C)' },
     { cmd: 'vbaCheck', icon: 'shield', label: 'Проверить', title: 'Проверить парность блоков и Option Explicit' },
     { cmd: 'vbaOptionExplicit', text: 'Option Explicit', title: 'Добавить «Option Explicit» в начало модуля' },
     { sep: true },

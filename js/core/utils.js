@@ -68,6 +68,7 @@ function normalizePath(p) {
   }
   return out.join('/');
 }
+const isWindows = /Win/.test(navigator.platform);
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
 const hasFS = 'showDirectoryPicker' in window;
 

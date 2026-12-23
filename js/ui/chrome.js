@@ -11,7 +11,7 @@ const KEYMAP = {
   'Ctrl+Shift+F': 'findInFiles', 'Ctrl+B': 'toggleSidebar', 'Ctrl+Alt+B': 'toggleRight',
   'Alt+Z': 'wordWrap', 'Ctrl+Equal': 'zoomIn', 'Ctrl+Shift+Equal': 'zoomIn', 'Ctrl+NumpadAdd': 'zoomIn', 'Ctrl+Minus': 'zoomOut', 'Ctrl+NumpadSubtract': 'zoomOut', 'Ctrl+Digit0': 'zoomReset',
   'Alt+PageDown': 'nextTab', 'Alt+PageUp': 'prevTab',
-  'Shift+Alt+F': 'formatDoc', 'Ctrl+L': 'aiChat', 'Ctrl+I': 'aiEdit', 'Ctrl+Comma': 'settings',
+  'Shift+Alt+F': 'formatDoc', 'Ctrl+Alt+C': 'vbaCopyVbe', 'Ctrl+L': 'aiChat', 'Ctrl+I': 'aiEdit', 'Ctrl+Comma': 'settings',
   'Ctrl+Shift+V': 'viewCycle', 'Ctrl+Shift+G': 'ghPanel', 'Ctrl+Enter': 'webRun', 'Ctrl+Backquote': 'webConsole',
 };
 /** Клавиши, которые обрабатывает сам Monaco — только для подписей */

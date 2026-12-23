@@ -200,3 +200,18 @@ function vbaAddOptionExplicit(text) {
   while (at < phys.length && /^\s*Option\s+(Compare|Base|Private)\b/i.test(phys[at])) at++;
   return { line: at, text: 'Option Explicit' };
 }
+
+/* ---------- Буфер обмена для VBE ----------
+   VBE берёт из буфера не Unicode, а ANSI-текст. Его готовит Windows — по раскладке клавиатуры
+   в момент копирования: при русской это Windows-1251, при английской — Windows-1252, и кириллица портится. */
+
+/** Раскладка по нажатию буквенной клавиши: 'cyr', 'lat' или null (не буква) */
+function vbaKeyLayout(e) {
+  if (!/^Key[A-Z]$/.test(e.code || '') || !e.key || e.key.length !== 1) return null;
+  return /[\u0400-\u04FF]/.test(e.key) ? 'cyr' : 'lat';
+}
+/** Код для вставки в окно модуля: без служебного заголовка и строк Attribute (в VBE они — ошибка), с CRLF */
+function vbaCodeForVbe(text) {
+  const lines = text.split(/\r\n|\r|\n/);
+  return lines.slice(vbaHeaderEnd(lines)).filter(l => !/^\s*Attribute\s+[\w.\u0400-\u04FF]+\s*=/i.test(l)).join('\r\n');
+}
