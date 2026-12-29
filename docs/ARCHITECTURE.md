@@ -107,7 +107,15 @@ core       константы, утилиты, состояние, иконки,
 
 **GitHub:** `git/github.js` работает с REST API напрямую (дерево, блобы, коммиты) по токену пользователя; `git/panel.js` — вкладка изменений, отправка, получение, публикация с GitHub Pages.
 
-**Установка (PWA):** `manifest.webmanifest` + `sw.js` + `ui/pwa.js`. Service worker: свои файлы — «сначала сеть, без сети — кэш», CDN — «сначала кэш». `pwaInit()` регистрирует его (только http/https), ловит `beforeinstallprompt` для кнопки «Установить», принимает файлы из «Открыть с помощью» (`launchQueue`) и ярлыки `?new=sql|md`. На узком экране панели проекта и структуры выезжают поверх редактора.
+**Установка (PWA):** `manifest.webmanifest` + `sw.js` + `ui/pwa.js`. Service worker: свои файлы — из кэша своей версии (на localhost — сначала сеть), новая версия ставится целиком и ждёт согласия (`pwaWatchUpdate`), CDN — «сначала кэш». `pwaInit()` регистрирует его (только http/https), ловит `beforeinstallprompt` для кнопки «Установить», принимает файлы из «Открыть с помощью» (`launchQueue`) и ярлыки `?new=sql|md`. На узком экране панели проекта и структуры выезжают поверх редактора.
+
+**Ввод и строки:** `typingInit`, `marksInit`, `macroInit`, `sideInit` вызываются из `createEditor()`. `editor/typing.js` решает, что дописать при вводе, по чистым функциям `lang/smart.js`; команды строк (`ui/text-tools.js`) применяют функции `lang/text-ops.js` через `textApplyLines()`. Макрос пишет команды Monaco (обёртка `executeCommand`) и команды CodePad (`macroOnCmd` из `runCmd`).
+
+**Чистый лист:** `init()` → `restoreUntitled()` → `openBlank()`: пустая безымянная вкладка уступает место первому открытому файлу (`tabIsBlank`, `tabDrop`).
+
+**Телефон:** `mobileInit()` (`ui/mobile.js`) при узком экране ставит `body.phone`, строит нижнюю навигацию и ряд клавиш; `showMenu()` и `openModal()` показываются листом снизу (`uiSheetMode()`).
+
+**Обучение:** уроки `TOUR_LESSONS` (`ui/tour.js`): шаг — цель (селектор), текст, проверка `done()`.
 
 ## Точки расширения
 
@@ -127,7 +135,7 @@ core       константы, утилиты, состояние, иконки,
 - `localStorage`, ключи с префиксом `codepad.`: `settings`, `ai` (настройки ИИ), `aiKeys` (ключи, если «Запомнить ключ»), `aiMode`, `ghToken`, `ghUser`, `dbList`, `dbActive`, `lastProject`, `untitledN` и др. `sessionStorage` — ключи «до закрытия вкладки».
 - IndexedDB `codepad` (`IDB` в `core/utils.js`): недавние проекты (`recent`), безымянные вкладки и черновики (`untitled`, `draft:…`), схемы и заметки БД (`dbschema:<база>`, `dbnotes:<база>`), чаты вне проекта (`aichats`, `aichat:g:…`). Проекты в браузере — `fs/vfs.js`.
 - В проекте пользователя — папка `AI/`: `instructions.md`, `buffer.md`, `decisions.md`, `glossary.md`, `plan.md`, `db/` (схема и заметки), `chats/` (история, в `.gitignore`).
-- Кэш service worker: `codepad-shell-<версия>` (файлы CodePad), `codepad-cdn-v1` (библиотеки CDN).
+- Кэш service worker: `codepad-shell-<версия>-<сборка>` (файлы CodePad), `codepad-cdn-v1` (библиотеки CDN).
 
 ## Проверки
 

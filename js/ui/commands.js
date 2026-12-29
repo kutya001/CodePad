@@ -79,12 +79,13 @@ function sortLines(desc) {
 }
 function uniqueLines() {
   let removed = 0;
-  transformSelOrAll(t => {
+  const one = t => {
     const nl = t.includes('\r\n') ? '\r\n' : '\n';
     const seen = new Set(), out = [];
     for (const l of t.split(/\r\n|\n/)) { if (l.trim() && seen.has(l)) { removed++; continue; } seen.add(l); out.push(l); }
-    return out.join(nl);
-  }, 'unique');
+    return removed ? out.join(nl) : null; // повторов нет — текст не трогаем
+  };
+  transformSelOrAll(one, 'unique');
   toast(removed ? `Удалено повторов: ${removed}` : 'Повторяющихся строк нет', removed ? 'ok' : 'info', 1600);
 }
 function cycleTab(d) {
