@@ -410,6 +410,8 @@ async function buildWebPage(html, pagePath, io, { bridge = '' } = {}) {
   return { html: '<!DOCTYPE html>\n' + doc.documentElement.outerHTML, deps, missing: [...missing] };
 }
 
+/** В песочнице нет localStorage — подменяем хранилищем в памяти, чтобы страница не падала */
+const WEB_STORAGE_SHIM = `['localStorage','sessionStorage'].forEach(function(n){try{window[n].length;}catch(e){var m={};var s={getItem:function(k){return k in m?m[k]:null;},setItem:function(k,v){m[k]=String(v);},removeItem:function(k){delete m[k];},clear:function(){m={};},key:function(i){return Object.keys(m)[i]||null;},get length(){return Object.keys(m).length;}};try{Object.defineProperty(window,n,{value:s,configurable:true});}catch(_){}}});`;
 /** Скрипт-мост, который встраивается в страницу просмотра: консоль, ошибки, ссылки, fetch к файлам проекта */
 function previewBridge(token, scroll) {
   return `(function(){
@@ -420,7 +422,7 @@ function send(type,args){try{P.postMessage({__codepad:T,type:type,args:Array.pro
 var ot=console.table;console.table=function(d){send('log',[d]);return ot&&ot.apply(console,arguments);};
 addEventListener('error',function(e){send('error',[(e.message||'Ошибка')+(e.lineno?' (строка '+e.lineno+')':'')]);});
 addEventListener('unhandledrejection',function(e){send('error',['Необработанная ошибка в Promise: '+ser(e.reason)]);});
-['localStorage','sessionStorage'].forEach(function(n){try{window[n].length;}catch(e){var m={};var s={getItem:function(k){return k in m?m[k]:null;},setItem:function(k,v){m[k]=String(v);},removeItem:function(k){delete m[k];},clear:function(){m={};},key:function(i){return Object.keys(m)[i]||null;},get length(){return Object.keys(m).length;}};try{Object.defineProperty(window,n,{value:s,configurable:true});}catch(_){}}});
+${WEB_STORAGE_SHIM}
 var of=window.fetch&&window.fetch.bind(window);
 window.fetch=function(input,init){var url=typeof input==='string'?input:(input&&input.url)||String(input);if(/^(?:[a-z][a-z0-9+.-]*:|\\/\\/)/i.test(url)&&!/^about:/i.test(url))return of(input,init);return new Promise(function(res,rej){var id=++seq;wait[id]={res:res,rej:rej};P.postMessage({__codepad:T,type:'fetch',id:id,url:url},'*');});};
 document.addEventListener('click',function(e){var a=e.target&&e.target.closest&&e.target.closest('a[href]');if(!a||e.defaultPrevented)return;var h=a.getAttribute('href');if(!h)return;if(h.charAt(0)==='#'){e.preventDefault();var t=h.length>1&&document.getElementById(decodeURIComponent(h.slice(1)));if(t)t.scrollIntoView({behavior:'smooth'});return;}if(/^(javascript:|mailto:|tel:)/i.test(h))return;e.preventDefault();if(/^(https?:)?\\/\\//i.test(h)){window.open(h,'_blank');return;}P.postMessage({__codepad:T,type:'nav',href:h},'*');});

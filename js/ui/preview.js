@@ -102,6 +102,7 @@ async function resolveMdImages(root, t) {
       const bytes = await readProjectBytes(path);
       if (!bytes) { mdBrokenImage(img, 'Файл не найден: ' + path); continue; }
       url = URL.createObjectURL(new Blob([bytes], { type: mimeOf(path) }));
+      if (/svg/.test(mimeOf(path))) { URL.revokeObjectURL(url); url = 'data:image/svg+xml;base64,' + bytesToBase64(bytes); } // blob: с SVG, открытый вкладкой, получил бы права CodePad
       imgUrlCache.set(path, url);
     }
     img.classList.remove('broken');
@@ -109,16 +110,65 @@ async function resolveMdImages(root, t) {
   }
 }
 function mdBrokenImage(img, why) { img.classList.add('broken'); img.title = why; if (!img.alt) img.alt = decodeURIComponent(img.dataset.src); }
-let mermaidMod = null;
+/* Mermaid рисует в iframe-песочнице без доступа к CodePad: библиотека по пути вставляет текст диаграммы в страницу,
+   а файл может быть чужим. Обратно приходит только SVG, и показывается он картинкой — скрипты в ней не работают. */
+const MERMAID_FRAME = `<!DOCTYPE html><meta charset="utf-8"><body><script>
+addEventListener('message', function first(e) {
+  removeEventListener('message', first);
+  var port = e.ports[0];
+  var s = document.createElement('script'); s.textContent = e.data; document.head.append(s);
+  port.onmessage = async function (m) {
+    var d = m.data;
+    try {
+      mermaid.initialize({ startOnLoad: false, theme: d.theme, securityLevel: 'strict' });
+      var r = await mermaid.render('mm' + d.id, d.code), box = document.createElement('div');
+      box.innerHTML = r.svg;
+      var svg = box.querySelector('svg'), vb = (svg.getAttribute('viewBox') || '0 0 600 400').split(/[ ,]+/).map(Number);
+      svg.setAttribute('width', Math.ceil(vb[2])); svg.setAttribute('height', Math.ceil(vb[3])); svg.style.maxWidth = '';
+      port.postMessage({ id: d.id, svg: new XMLSerializer().serializeToString(svg), w: Math.ceil(vb[2]), h: Math.ceil(vb[3]) });
+    } catch (err) { port.postMessage({ id: d.id, error: String(err && err.message || err) }); }
+  };
+  port.postMessage({ ready: !!window.mermaid });
+});
+<\/script>`;
+const mmd = { port: null, wait: new Map(), n: 0 };
+function mermaidPort() {
+  return mmd.port || (mmd.port = (async () => {
+    const lib = await fetch(MERMAID_URL).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); });
+    const f = el('iframe', { sandbox: 'allow-scripts', title: 'Диаграммы', tabindex: '-1', 'aria-hidden': 'true', style: { position: 'fixed', left: '-3000px', top: '0', width: '1400px', height: '900px', border: '0', visibility: 'hidden' } });
+    f.srcdoc = MERMAID_FRAME;
+    await new Promise(r => { f.onload = r; document.body.append(f); });
+    const ch = new MessageChannel();
+    const ready = new Promise((ok, no) => {
+      ch.port1.onmessage = e => {
+        if (e.data.ready != null) { if (e.data.ready) ok(); else no(new Error('Mermaid не запустился')); return; }
+        const w = mmd.wait.get(e.data.id); if (w) { mmd.wait.delete(e.data.id); w(e.data); }
+      };
+    });
+    f.contentWindow.postMessage(lib, '*', [ch.port2]);
+    await ready;
+    return ch.port1;
+  })().catch(e => { mmd.port = null; throw e; }));
+}
+async function mermaidSvg(code, theme) {
+  const port = await mermaidPort(), id = ++mmd.n;
+  return new Promise(ok => {
+    mmd.wait.set(id, ok);
+    port.postMessage({ id, code, theme });
+    setTimeout(() => { if (mmd.wait.delete(id)) ok({ error: 'диаграмма рисуется слишком долго' }); }, 15000);
+  });
+}
 async function renderMermaid(nodes, theme) {
-  try {
-    if (!mermaidMod) mermaidMod = (await import(MERMAID_URL)).default;
-    mermaidMod.initialize({ startOnLoad: false, theme: theme || (settings.theme === 'dark' ? 'dark' : 'default'), securityLevel: 'strict' });
-    for (const n of nodes) {
-      try { const { svg } = await mermaidMod.render('mm' + uid(), n.textContent); n.innerHTML = svg; }
-      catch (e) { n.replaceWith(el('pre', { class: 'md-error', text: 'Ошибка в диаграмме Mermaid: ' + (e.message || e) })); }
-    }
-  } catch (e) { for (const n of nodes) n.replaceWith(el('pre', { class: 'md-error', text: 'Не удалось загрузить Mermaid (нет доступа к интернету?)' })); }
+  const look = theme || (settings.theme === 'dark' ? 'dark' : 'default');
+  await Promise.all(nodes.map(async n => {
+    const code = n.textContent;
+    let r;
+    try { r = await mermaidSvg(code, look); }
+    catch { n.replaceWith(el('pre', { class: 'md-error', text: 'Не удалось загрузить Mermaid (нет доступа к интернету?)' })); return; }
+    if (r.error || typeof r.svg !== 'string') { n.replaceWith(el('pre', { class: 'md-error', text: 'Ошибка в диаграмме Mermaid: ' + (r.error || '') })); return; }
+    n.textContent = '';
+    n.append(el('img', { src: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(r.svg), alt: 'Диаграмма', width: r.w, height: r.h }));
+  }));
 }
 function mdOnPreviewClick(e) {
   const t = state.active;
@@ -205,6 +255,8 @@ function syncEditorFromPreview() {
   editor.setScrollTop(line <= 1 && box.scrollTop < 4 ? 0 : editor.getTopForLineNumber(line));
 }
 
+/** Имя файла → относительная ссылка. «./» и кодирование частей: имя вида «javascript:…» не должно стать адресом со схемой */
+const mdFileHref = p => (/^\.\.?\//.test(p) ? '' : './') + p.split('/').map(encodeURIComponent).join('/');
 /** Экспорт Markdown в HTML / печать */
 async function mdExport(print) {
   const t = state.active;
@@ -215,10 +267,10 @@ async function mdExport(print) {
   for (const h of tpl.content.querySelectorAll('h1,h2,h3,h4,h5,h6')) if (!h.id) h.id = slug(h.textContent);
   const mermaids = mdHydrate(tpl.content, { exp: true });
   await mdMath(tpl.content, true);
-  if (mermaids.length) { const tmp = el('div', { style: { position: 'absolute', left: '-9999px' } }); document.body.append(tmp); await renderMermaid(mermaids, 'default'); tmp.remove(); }
+  if (mermaids.length) await renderMermaid(mermaids, 'default');
   for (const a of tpl.content.querySelectorAll('a[data-wiki]')) { // заметка → обычная ссылка на файл
     const [n, sec] = a.dataset.wiki.split('#'), p = n && state.project ? await mdFindNote(n, t.path) : null;
-    a.setAttribute('href', (n ? (p ? encodeURI(mdRelPath(t.path, p)) : encodeURI(n) + '.md') : '') + (sec ? '#' + mdSlugger()(sec) : ''));
+    a.setAttribute('href', (n ? mdFileHref(p ? mdRelPath(t.path, p) : n + '.md') : '') + (sec ? '#' + encodeURIComponent(mdSlugger()(sec)) : ''));
   }
   for (const img of tpl.content.querySelectorAll('img[src]')) {
     const src = img.getAttribute('src');
@@ -235,7 +287,11 @@ async function mdExport(print) {
   if (print) {
     const w = window.open('', '_blank');
     if (!w) { toast('Браузер заблокировал новое окно — разрешите всплывающие окна для этого сайта', 'warn', 5000); return; }
-    w.document.open(); w.document.write(html.replace('</body>', '<script>window.onload=function(){setTimeout(function(){window.print()},300)}<\/script></body>')); w.document.close();
+    w.document.open(); // окно печати работает с правами CodePad — скрипты в нём запрещены целиком, печать запускаем отсюда
+    w.opener = null;
+    w.document.write(html.replace('<head>', `<head>\n<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src * data: blob:; style-src 'unsafe-inline' https://cdn.jsdelivr.net; font-src https://cdn.jsdelivr.net data:; form-action 'none'">`));
+    w.document.close();
+    setTimeout(() => { try { w.focus(); w.print(); } catch { /* окно закрыли */ } }, 500);
     return;
   }
   await saveGenerated(stemOf(t.name) + '.html', new Blob([html], { type: 'text/html' }), [{ description: 'Веб-страница', accept: { 'text/html': ['.html'] } }]);
@@ -491,7 +547,9 @@ async function webOpenInBrowser(t) {
   try {
     const r = await buildStandalone(t);
     if (!r) { w.close(); return; }
-    const url = URL.createObjectURL(new Blob([r.html], { type: 'text/html' }));
+    // страница может быть чужой: показываем в песочнице, без доступа к ключам и файлам CodePad
+    const inner = r.html.replace(/<head[^>]*>/i, m => m + '<script>' + WEB_STORAGE_SHIM + '</' + 'script>');
+    const url = URL.createObjectURL(new Blob([`<!DOCTYPE html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escHtml(r.name)}</title><style>html,body{margin:0;height:100%}iframe{display:block;border:0;width:100%;height:100%}</style><iframe sandbox="allow-scripts allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-downloads" allow="fullscreen" srcdoc="${escHtml(inner)}"></iframe>`], { type: 'text/html' }));
     w.location.href = url;
     setTimeout(() => URL.revokeObjectURL(url), 60000);
   } catch (e) { w.close(); toast('Не удалось открыть: ' + e.message, 'error'); }

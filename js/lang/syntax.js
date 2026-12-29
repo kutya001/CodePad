@@ -152,7 +152,7 @@ function syntaxStyle(v) {
   const st = {};
   if (typeof v === 'string') {
     for (const p of v.split(' ')) {
-      if (p[0] === '/') st.bg = '#' + p.slice(1).toLowerCase();
+      if (/^\/[0-9a-f]{6}$/i.test(p)) st.bg = '#' + p.slice(1).toLowerCase();
       else if (/^[0-9a-f]{6}$/i.test(p)) st.fg = '#' + p.toLowerCase();
       else for (const f of p) st[f] = true;
     }

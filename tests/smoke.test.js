@@ -190,6 +190,21 @@ test('Markdown: «Живой» режим показывает документ 
   } finally { dom.window.close(); }
 });
 
+test('Безопасность: чужой Markdown не подменяет окно и не даёт ссылок со схемой javascript', async () => {
+  const { w, errors, dom } = await boot();
+  try {
+    const clean = h => w.eval(`mdClean(${JSON.stringify(h)})`);
+    const bad = clean('<div class="modal-back md-x" style="position:fixed;inset:0;background:url(//e);color:red"><form action="//e"><input name="k"><button>Войти</button></form></div>');
+    assert.ok(!/form|button|<input|position|url|modal-back/.test(bad), bad);
+    assert.match(bad, /color:\s*red/); assert.match(bad, /class="md-x"/);
+    assert.match(clean('<ul><li><input type="checkbox" checked> дело</li></ul>'), /type="checkbox"/);
+    for (const p of ['javascript:alert(1)//.md', 'data:text/html,x.md']) assert.match(w.eval(`mdFileHref(${JSON.stringify(p)})`), /^\.\/[^:]*$/);
+    assert.equal(w.eval("mdFileHref('../Мой файл.md')"), '../' + encodeURIComponent('Мой файл.md'));
+    assert.ok(!/securityLevel/.test(w.eval('renderMermaid.toString()')) && /sandbox: 'allow-scripts'/.test(w.eval('mermaidPort.toString()')), 'Mermaid рисует только в песочнице');
+    assert.deepEqual(errors, []);
+  } finally { dom.window.close(); }
+});
+
 test('Однофайловая версия dist/CodePad.html запускается', async t => {
   if (!fs.existsSync(path.join(ROOT, 'dist/CodePad.html'))) { t.skip('нет dist/CodePad.html — сначала npm run build'); return; }
   const { w, errors, dom } = await boot({ single: true });

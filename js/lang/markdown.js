@@ -140,7 +140,27 @@ function mdSetEnv(text) {
   if (/^ {0,3}\[(?!\^)[^\]\n]+\]:/m.test(text)) mdEnv.defs = (text.match(/^ {0,3}\[(?!\^)[^\]\n]+\]:[ \t]*\S.*$/gm) || []).join('\n');
 }
 const mdEnvSig = raw => (raw.includes('[^') ? '|' + [...mdEnv.notes.keys()].join(',') : '') + (mdEnv.defs && raw.includes('[') ? '|' + mdEnv.defs : '');
-const mdClean = html => window.DOMPurify ? DOMPurify.sanitize(html, { ADD_ATTR: ['data-line', 'target'], FORBID_TAGS: ['style'] }) : escHtml(html);
+/* Очистка разметки. HTML в Markdown разрешён, но документ может быть чужим: формы, поля и кнопки не пропускаем
+   (поддельное окно «введите ключ»), из стилей — только оформление текста, без position и url(), классы — только свои */
+const MD_CSS_OK = /^(?:color|background-color|text-align|vertical-align|white-space|line-height|letter-spacing|text-decoration(?:-[a-z]+)?|text-indent|font(?:-[a-z]+)?|(?:min-|max-)?(?:width|height)|(?:margin|padding|border)(?:-[a-z]+)*|float|clear|list-style-type|opacity|columns?|column-[a-z]+|gap)$/;
+const MD_CLASS_OK = /^(?:md-|ml-|mh-|syn-|hljs|language-|mermaid$|ic$|lead$|center$)/;
+let _mdPurify = null;
+function mdPurify() {
+  if (_mdPurify) return _mdPurify;
+  const P = DOMPurify(window); // свой экземпляр: правила не влияют на остальной CodePad
+  P.addHook('uponSanitizeAttribute', (n, d) => {
+    if (d.attrName === 'style') {
+      d.attrValue = d.attrValue.split(';').filter(x => { const k = x.indexOf(':'); return k > 0 && MD_CSS_OK.test(x.slice(0, k).trim().toLowerCase()) && !/url\s*\(|image|expression|\\|-\d*\.?\d+(?:px|em|rem|vw|vh|%)/i.test(x.slice(k + 1)); }).join(';');
+      if (!d.attrValue.trim()) d.keepAttr = false;
+    } else if (d.attrName === 'class') {
+      d.attrValue = d.attrValue.split(/\s+/).filter(c => MD_CLASS_OK.test(c)).join(' ');
+      if (!d.attrValue) d.keepAttr = false;
+    }
+  });
+  P.addHook('uponSanitizeElement', (n, d) => { if (d.tagName === 'input' && (n.getAttribute('type') || '').toLowerCase() !== 'checkbox') n.remove(); });
+  return (_mdPurify = P);
+}
+const mdClean = html => window.DOMPurify ? mdPurify().sanitize(html, { ADD_ATTR: ['data-line', 'target'], FORBID_TAGS: ['style', 'form', 'button', 'select', 'textarea', 'option', 'fieldset', 'dialog'], FORBID_ATTR: ['formaction', 'action', 'popover', 'popovertarget'] }) : escHtml(html);
 
 /** Свойства YAML → [[имя, [значения]]]; сложные значения — как текст */
 function mdParseFront(raw) {

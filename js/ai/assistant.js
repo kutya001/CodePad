@@ -508,7 +508,7 @@ function aiRenderMarkdown(text, blocks) {
     return `<div class="ai-code"><div class="ai-code-head">${head}</div><pre><code class="hljs">${hl}</code></pre></div>`;
   };
   const html = window.marked.parser(tokens, { renderer, gfm: true });
-  return window.DOMPurify ? DOMPurify.sanitize(html, { ADD_ATTR: ['data-act', 'data-i', 'target'] }) : html;
+  return window.DOMPurify ? DOMPurify.sanitize(html, { ADD_ATTR: ['data-act', 'data-i', 'target'] }) : escHtml(html);
 }
 function aiHelloView() {
   const box = el('div', { class: 'ai-hello' });
