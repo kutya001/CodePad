@@ -202,6 +202,7 @@ async function mdSuggestItems(ctx, t, after = '') {
 /* ---------- Вставка из буфера, картинки ---------- */
 /** Сохранить картинки рядом с документом (папка images/) → строка Markdown */
 async function mdSaveImages(t, files) {
+  if (t.readOnly) { toast('Файл открыт только для чтения', 'info', 2200); return ''; }
   const out = [];
   for (const f of files) {
     const bytes = new Uint8Array(await f.arrayBuffer());

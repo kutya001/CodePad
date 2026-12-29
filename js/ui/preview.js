@@ -211,6 +211,7 @@ function mdOnPreviewDblClick(e) {
   mdLiveEditLine(line);
 }
 function toggleMdCheckbox(t, cb) {
+  if (t.readOnly) { cb.checked = !cb.checked; toast('Файл открыт только для чтения', 'info', 2200); return; }
   const blk = cb.closest('.md-blk');
   if (!blk) return;
   const k = [...blk.querySelectorAll('input[type=checkbox]')].indexOf(cb);

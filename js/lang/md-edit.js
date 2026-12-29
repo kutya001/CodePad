@@ -481,9 +481,9 @@ function mdTaskAt(lines, s, k) {
 /* ---------- Таблицы ---------- */
 /** Строки таблицы → { cells: [[…]], align: ['l'|'c'|'r'|''] }; cells[0] — шапка */
 function mdParseTable(lines) {
-  const rows = lines.map(mdSplitRow), cols = rows[0].length;
+  const rows = lines.map(mdSplitRow), cols = Math.max(...rows.map(r => r.length)); // ячейки сверх шапки не теряются: шапка расширяется
   const align = rows[1].map(c => c.startsWith(':') && c.endsWith(':') && c.length > 1 ? 'c' : c.endsWith(':') ? 'r' : c.startsWith(':') ? 'l' : '');
-  const fit = r => { const x = r.slice(0, cols); while (x.length < cols) x.push(''); return x; };
+  const fit = r => { const x = r.slice(); while (x.length < cols) x.push(''); return x; };
   return { cells: [rows[0], ...rows.slice(2)].map(fit), align: fit(align) };
 }
 function mdTableLines(t) {
@@ -701,4 +701,28 @@ function mdMinEdit(a, b) {
   while (q < mx && q < my && xl[xl.length - 1 - q] === yl[yl.length - 1 - q]) q++;
   const seg = b.slice(s, eb).join('\n');
   return { range: [s + 1, p + 1, ea, xl.length - q + 1], text: seg.slice(p, seg.length - q) };
+}
+/** Где оказалось место [строка, столбец] после замены строк a на b; null — этой строки больше нет */
+function mdMapCaret(a, b, [l, c]) {
+  let s = 0, ea = a.length, eb = b.length;
+  while (s < ea && s < eb && a[s] === b[s]) s++;
+  while (ea > s && eb > s && a[ea - 1] === b[eb - 1]) { ea--; eb--; }
+  if (l < s) return [l, c];
+  if (l >= ea) return [l + eb - ea, c];
+  const x = a[l];
+  if (ea - s === 1 && eb - s === 1) { // изменилась только эта строка
+    const y = b[s]; let p = 0, q = 0;
+    while (p < x.length && p < y.length && x[p] === y[p]) p++;
+    while (q < x.length - p && q < y.length - p && x[x.length - 1 - q] === y[y.length - 1 - q]) q++;
+    return [l, c < p ? c : c >= x.length - q ? c + y.length - x.length : y.length - q];
+  }
+  // та же строка на новом месте; из одинаковых — с самыми похожими соседями, затем ближайшая
+  let best = null, top = -1;
+  for (let i = s; i < eb; i++) {
+    if (b[i] !== x) continue;
+    let k = 0; for (const d of [-2, -1, 1, 2]) if (a[l + d] !== undefined && a[l + d] === b[i + d]) k += a[l + d].trim() ? 2 : 1;
+    const score = k * 1e6 - Math.abs(i - l);
+    if (!best || score > top) { best = [i, c]; top = score; }
+  }
+  return best;
 }

@@ -92,6 +92,19 @@ test('Markdown: строки и столбцы таблицы', () => {
   assert.equal(C.mdTextToCell('а|б\nв'), 'а\\|б<br>в');
   assert.equal(C.mdCellToText('а\\|б<br>в'), 'а|б\nв');
 });
+test('Markdown: ячейки сверх шапки не теряются при правке таблицы', () => {
+  const t = C.mdParseTable(L('| a | b |\n|---|---|\n| 1 | 2 | лишнее |\n| 3 |'));
+  eq(t.cells, [['a', 'b', ''], ['1', '2', 'лишнее'], ['3', '', '']]);
+  const out = C.mdTableLines(t); assert.ok(out[2].includes('лишнее')); assert.ok(C.mdIsTableAt(out, 0));
+});
+test('Markdown: курсор остаётся у своей строки после чужой правки', () => {
+  const m = (a, b, p) => C.mdMapCaret(L(a), L(b), p);
+  eq(m('а\n\nб', 'н\n\nа\n\nб', [2, 1]), [4, 1]);
+  eq(m('а\n\nб\n\nв', 'А\n\nн\n\nб\n\nВ', [2, 1]), [4, 1]);
+  eq(m('текст', 'новый текст', [0, 2]), [0, 8]);
+  eq(m('а\nб\nв', 'x\ny', [1, 0]), null);
+  eq(m('к\nа\n\nл\nа\n\nм', '1\nк\nа\n\nл\nа\n\n2', [4, 1]), [5, 1]);
+});
 test('Markdown: таблица из Excel (TSV с кавычками и переносами)', () => {
   eq(C.mdParseTsv('Имя\tСумма\r\n"а ""б"""\t10\r\n'), [['Имя', 'Сумма'], ['а "б"', '10']]);
   assert.match(C.mdPasteText({ text: 'Имя\tСумма\nАзат\t10' }).text, /^\| Имя {2}\| Сумма \|\n\| ---- \| ----: \|\n\| Азат \| +10 \|/);

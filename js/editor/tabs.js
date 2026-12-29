@@ -580,9 +580,16 @@ function reloadTabFromBytes(tab, bytes, lastModified, enc) {
   const text = decodeBytes(bytes, enc);
   tab.encoding = enc;
   const eol = detectEol(text); if (eol) { tab.eol = eol; tab.model.setEOL(eol === 'CRLF' ? 1 : 0); }
-  const vs = tab === state.active ? editor.saveViewState() : null;
-  tab.model.pushEditOperations([], [{ range: tab.model.getFullModelRange(), text }], () => null);
-  if (vs) editor.restoreViewState(vs);
+  // заменяются только изменившиеся строки: курсор и закладки остаются у своего текста
+  const ed = mdMinEdit(tab.model.getLinesContent(), text.split(/\r\n|\r|\n/));
+  if (ed) {
+    const pos = tab === state.active ? editor.getPosition() : null, [l1, c1, l2, c2] = ed.range;
+    const inside = pos && (pos.lineNumber > l1 || pos.lineNumber === l1 && pos.column > c1) && (pos.lineNumber < l2 || pos.lineNumber === l2 && pos.column < c2);
+    const vs = inside ? editor.saveViewState() : null;
+    tab._reloading = true;
+    try { tab.model.pushEditOperations([], [{ range: new monaco.Range(l1, c1, l2, c2), text: ed.text }], () => null); } finally { tab._reloading = false; }
+    if (vs) editor.restoreViewState(vs);
+  }
   if (lastModified) tab.lastModified = lastModified;
   markSaved(tab, tab.model.getValue(), bytes);
   if (auto) { tabFixVbaEncoding(tab); renderTabs(); updateStatus(); }

@@ -32,7 +32,7 @@ function universal(name = 'stub', own = {}) {
 function fakeMonaco() {
   const range = () => ({ startLineNumber: 1, startColumn: 1, endLineNumber: 1, endColumn: 1 });
   const model = (value = '', lang = 'plaintext') => {
-    let v = String(value), ver = 1;
+    let v = String(value), ver = 1; const subs = new Set();
     const lines = () => v.split('\n');
     return universal('model', {
       getValueLength: () => v.length, getValue: () => v, setValue: x => { v = String(x); ver++; }, getLanguageId: () => lang,
@@ -40,6 +40,14 @@ function fakeMonaco() {
       getFullModelRange: range, getValueInRange: () => '', getVersionId: () => ver, getAlternativeVersionId: () => ver,
       getEOL: () => '\n', isDisposed: () => false, getOffsetAt: () => 0, getPositionAt: () => ({ lineNumber: 1, column: 1 }),
       getWordAtPosition: () => null, findMatches: () => [], getLinesContent: () => lines(),
+      onDidChangeContent: f => { subs.add(f); return { dispose: () => subs.delete(f) }; },
+      pushEditOperations: (_, edits) => {
+        const off = (l, c) => lines().slice(0, l - 1).reduce((n, x) => n + x.length + 1, 0) + c - 1;
+        const at = edits.map(e => ({ a: off(e.range.startLineNumber, e.range.startColumn), b: off(e.range.endLineNumber, e.range.endColumn), text: String(e.text).replace(/\r\n?/g, '\n') })).sort((x, y) => y.a - x.a);
+        for (const e of at) v = v.slice(0, e.a) + e.text + v.slice(e.b);
+        ver++; for (const f of subs) f({ changes: edits.map(e => ({ range: e.range, text: String(e.text) })) });
+        return null;
+      },
     });
   };
   let cur = null;
@@ -48,7 +56,8 @@ function fakeMonaco() {
     getPosition: () => ({ lineNumber: 1, column: 1 }), getSelection: () => Object.assign(range(), { isEmpty: () => true }),
     getSelections: () => [], getScrollTop: () => 0, getScrollLeft: () => 0, saveViewState: () => null,
   });
-  return universal('monaco', { editor: universal('monaco.editor', { create: () => editor, createModel: model, getModels: () => [] }) });
+  class Range { constructor(a, b, c, d) { Object.assign(this, { startLineNumber: a, startColumn: b, endLineNumber: c, endColumn: d }); } isEmpty() { return this.startLineNumber === this.endLineNumber && this.startColumn === this.endColumn; } }
+  return universal('monaco', { Range, editor: universal('monaco.editor', { create: () => editor, createModel: model, getModels: () => [] }) });
 }
 
 /** Окно браузера с заглушками внешних библиотек. single — однофайловая сборка dist/CodePad.html */
@@ -201,6 +210,70 @@ test('Безопасность: чужой Markdown не подменяет ок
     for (const p of ['javascript:alert(1)//.md', 'data:text/html,x.md']) assert.match(w.eval(`mdFileHref(${JSON.stringify(p)})`), /^\.\/[^:]*$/);
     assert.equal(w.eval("mdFileHref('../Мой файл.md')"), '../' + encodeURIComponent('Мой файл.md'));
     assert.ok(!/securityLevel/.test(w.eval('renderMermaid.toString()')) && /sandbox: 'allow-scripts'/.test(w.eval('mermaidPort.toString()')), 'Mermaid рисует только в песочнице');
+    assert.deepEqual(errors, []);
+  } finally { dom.window.close(); }
+});
+
+/** «Живой» режим с текстом; sel(a, b) — выделить мышью от узла a до узла b, key — клавиша без открытого поля */
+async function live(text) {
+  const b = await boot(), { w } = b, ev = s => w.eval(s);
+  w.newUntitled('md', text); w.setViewMode('live');
+  ev('for (const b of ml.blocks) if (!b.el._ok) mlRender(b);');
+  const val = () => ev('state.active.model.getValue()');
+  const sel = (a, z) => { const r = w.document.createRange(), s = w.getSelection(); r.setStart(a, 0); r.setEnd(z, z.childNodes.length); s.removeAllRanges(); s.addRange(r); };
+  const key = k => w.document.querySelector('.ml-scroll').dispatchEvent(new w.KeyboardEvent('keydown', { key: k, code: k, bubbles: true, cancelable: true }));
+  return { ...b, ev, val, sel, key, $$: q => [...w.document.querySelectorAll('#mdLive ' + q)] };
+}
+const TBL = 'до\n\n| а   | б   |\n| --- | --- |\n| 1   | 2   |\n| 3   | 4   |\n\nпосле';
+test('Живой режим: команды берут выделение с документа, а не весь файл', async () => {
+  const { w, dom, errors, val, sel, $$ } = await live('b\n\nверх\n\nниз\n\nпоследний');
+  try {
+    sel($$('.ml-t-para')[1], $$('.ml-t-para')[2]);
+    w.runCmd('upper'); assert.equal(val(), 'b\n\nВЕРХ\n\nНИЗ\n\nпоследний');
+    w.runCmd('lower'); assert.equal(val(), 'b\n\nверх\n\nниз\n\nпоследний', 'выделение осталось для следующей команды');
+    w.runCmd('sortLinesDesc'); assert.ok(val().startsWith('b\n\n') && val().endsWith('\n\nпоследний') && val().includes('низ\nверх'), val());
+    assert.deepEqual(errors, []);
+  } finally { dom.window.close(); }
+});
+test('Живой режим: команды и Delete в таблице меняют только выделенные ячейки', async () => {
+  const { w, dom, errors, val, sel, key, ev, $$ } = await live(TBL);
+  try {
+    ev("mlMove([4, 0], null, { rc: [1, 0], all: true })"); w.runCmd('b64Enc');
+    assert.equal(val().match(/\| MQ== /g).length, 1); assert.ok(val().startsWith('до\n') && val().endsWith('\nпосле'));
+    ev("mlReplace(0, 4, '1'); mlClose(); mlSync(null)"); assert.equal(val(), TBL);
+    sel($$('td')[0], $$('td')[1]); w.runCmd('sortLines'); assert.equal(val(), TBL, 'сортировка по ячейкам не делится');
+    sel($$('th')[1], $$('td')[1]); key('Delete');
+    assert.equal(val(), 'до\n\n| а   | б   |\n| --- | --- |\n|     |     |\n| 3   | 4   |\n\nпосле');
+    ev('mlClose(); mlSync(null)'); sel($$('td')[3], $$('.ml-t-para')[1]); key('Delete');
+    assert.equal(val(), 'до\n\n| а   | б   |\n| --- | --- |\n|     |     |\n| 3   |     |\n\n');
+    assert.deepEqual(errors, []);
+  } finally { dom.window.close(); }
+});
+test('Живой режим: «Только чтение» не даёт менять документ', async () => {
+  const src = '- [ ] дело\n\n' + TBL, { w, dom, errors, val, sel, key, ev, $$ } = await live(src);
+  try {
+    w.runCmd('readOnly');
+    $$('input[type=checkbox]')[0].click(); assert.equal($$('input[type=checkbox]')[0].checked, false);
+    ev('mlMove([2, 1])'); assert.equal(ev('ml.act.ta.readOnly'), true);
+    ev("ml.act.ta.value = 'другое'; ml.act.ta.dispatchEvent(new Event('input')); mlEnter(false); mlTab(1); mlBlockOp('del')");
+    for (const c of ['mdBold', 'mdH1', 'mdTable', 'upper', 'sortLines', 'undo', 'insertDate', 'mdCodeBlock']) w.runCmd(c);
+    ev("mdLiveInsertText('x', true); mlTableOp('rowDel', ml.blocks.find(b => b.type === 'table'), 1, 0); if (ml.act) mlClose(); mlSync(null)");
+    sel($$('.ml-t-para')[0], $$('.ml-t-para')[1]); key('Delete');
+    assert.equal(val(), src);
+    w.document.querySelectorAll('.modal-back').forEach(n => n.remove());
+    w.runCmd('readOnly'); ev("mlMove([2, 2]); mlReplace(2, 2, '!')"); assert.ok(val().includes('до!'));
+    assert.deepEqual(errors, []);
+  } finally { dom.window.close(); }
+});
+test('Живой режим: файл обновился с диска — ввод остаётся в своём абзаце', async () => {
+  const { w, dom, errors, val, ev } = await live('# Т\n\nабзац\n\nконец');
+  try {
+    const load = s => { w.__b = new TextEncoder().encode(s); ev('reloadTabFromBytes(state.active, new Uint8Array(__b))'); };
+    ev('mlMove([2, 5])'); load('# Т!\n\nновое\n\nабзац\n\nконец.');
+    ev("mlReplace(ml.act.ta.selectionStart, ml.act.ta.selectionStart, '+')");
+    assert.equal(val(), '# Т!\n\nновое\n\nабзац+\n\nконец.');
+    load('# Т\n\nиное\n\nконец'); assert.equal(ev('ml.act'), null, 'абзаца больше нет — поле закрыто');
+    assert.equal(val(), '# Т\n\nиное\n\nконец');
     assert.deepEqual(errors, []);
   } finally { dom.window.close(); }
 });
