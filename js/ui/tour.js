@@ -52,10 +52,12 @@ const TOUR_LESSONS = [
   {
     id: 'design', icon: 'layout', name: 'Конструктор страниц', about: 'Готовые блоки, правка мышью', min: 3,
     steps: [
-      { at: '#designer', title: 'Страница собирается мышью', text: 'Слева — готовые страницы и блоки, в центре — страница, справа — свойства выбранного. Щёлкните любой элемент.', before: () => { tourPanels(false, false); tourFile('html', '<!DOCTYPE html>\n<html lang="ru">\n<head>\n<meta charset="UTF-8">\n<title>Учебная</title>\n<style>body { font-family: sans-serif; margin: 40px; } button { padding: 10px 18px; border: 0; border-radius: 8px; background: #2563eb; color: #fff; }</style>\n</head>\n<body>\n  <h1>Моя страница</h1>\n  <p>Первый абзац.</p>\n  <button>Кнопка</button>\n</body>\n</html>\n', 'design'); } },
-      { at: '#designer', title: 'Текст — двойным щелчком', text: 'Дважды щёлкните заголовок «Моя страница» и напишите своё.', check: () => !/Моя страница/.test(tourText()) },
-      { at: '#designer', title: 'Добавьте блок', text: 'Выберите готовый блок в панели слева — он встанет на страницу. Код пишется сам, без лишнего.', before: () => { tour.ctx = tourText().length; }, check: () => tourText().length > tour.ctx + 60 },
-      { at: '#typeTools .segment, #mnView', title: 'Код всегда рядом', text: 'Переключитесь на «Редактор»: увидите чистый HTML. Правки в коде и в конструкторе — одно и то же.', check: () => state.active && state.active.viewMode !== 'design' },
+      { at: '#dzStage', title: 'Страница собирается мышью', text: () => `${tourPhone() ? 'Коснитесь заголовка' : 'Щёлкните заголовок'} «Моя страница» — вокруг него появится рамка с кнопками.`, before: () => { tourPanels(false, false); tourFile('html', '<!DOCTYPE html>\n<html lang="ru">\n<head>\n<meta charset="UTF-8">\n<title>Учебная</title>\n<style>body { font-family: system-ui, sans-serif; margin: 0; padding: 110px 24px 60px; text-align: center; background: #f5f7fb; color: #14213d; } h1 { font-size: 40px; margin: 0 0 14px; } p { font-size: 18px; margin: 0 0 26px; } button { padding: 13px 24px; border: 0; border-radius: 10px; font-size: 16px; background: #2563eb; color: #fff; }</style>\n</head>\n<body>\n  <h1>Моя страница</h1>\n  <p>Меняйте всё прямо здесь.</p>\n  <button>Кнопка</button>\n</body>\n</html>\n', 'design'); }, check: () => dz.sel >= 0 && dzActive() },
+      { at: '#dzStage', title: 'Текст — прямо на месте', text: () => `Дважды ${tourPhone() ? 'коснитесь заголовка' : 'щёлкните заголовок'}, напишите своё и ${tourPhone() ? 'коснитесь другого места' : 'нажмите Esc'}.`, before: () => { if (dz.phone) designPanel(null); }, check: () => !/Моя страница/.test(tourText()) },
+      { at: '#dzLibrary, #dzBottom [data-panel="library"]', title: 'Добавьте готовый блок', text: 'Нажмите на любой блок — он встанет на страницу. На компьютере его можно и перетащить.', before: () => { tour.ctx = tourText().length; if (!dz.phone) designPanel('library'); }, check: () => tourText().length > tour.ctx + 15 },
+      { at: '#dzProps, #dzBottom [data-panel="props"]', title: 'Цвет, размер, отступы', text: 'Это свойства выбранного элемента. Поменяйте любое: цвет, размер текста или скругление.', before: () => { if (!dz.phone) { dz.right = true; designRender('all'); } else designPanel(null); tour.ctx = tourText(); }, check: () => tourText() !== tour.ctx },
+      { at: '#dzTab-theme, #dzBottom [data-panel="theme"]', title: 'Тема — одним щелчком', text: 'Здесь готовые темы: цвета, шрифт и скругления меняются сразу на всей странице. А команда «Файл» → «Создать страницу из шаблона…» откроет готовые страницы.' },
+      { at: '#typeTools .segment, #mnView', title: 'Код всегда рядом', text: 'Переключитесь на «Код»: увидите чистый HTML. Правки в коде и в конструкторе — одно и то же.', check: () => state.active && state.active.viewMode !== 'design' },
     ],
   },
   {
@@ -155,6 +157,7 @@ function tourPlace() {
   let x, y;
   if (tourPhone()) { x = 8; y = r.top > vh / 2 || busy ? 56 : box.b + 10 + H < vh - 60 ? box.b + 10 : vh - H - 64; }
   else if ((box.b - box.t) * (box.r - box.l) > vw * vh * 0.3) { x = box.r - W - 24; y = box.b - H - 20; } // большая область — карточка внутри, в углу
+  else if (box.b - box.t > vh * 0.5) { x = box.r + 16 + W < vw ? box.r + 16 : box.l - W - 16; y = box.b - H - 20; } // высокая боковая панель — карточка сбоку
   else { x = box.l; y = box.b + 12 + H < vh ? box.b + 12 : box.t - H - 12; if (openMenuEl && !openMenuEl._back) { const m = openMenuEl.getBoundingClientRect(); x = m.right + 16 + W < vw ? m.right + 16 : m.left - W - 16; } }
   c.style.left = clamp(x, 8, Math.max(8, vw - W - 8)) + 'px';
   c.style.top = clamp(y, 8, Math.max(8, vh - H - 8)) + 'px';

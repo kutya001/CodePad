@@ -73,7 +73,7 @@ function newFileMenuItems() {
   return [
     ['newText', 'text', 'Текстовый файл'], ['newSql', 'sql', 'SQL-скрипт'], ['newMd', 'md', 'Markdown'], ['newJson', 'json', 'JSON'], ['newVba', 'vba', 'Модуль VBA'],
     ['newHtml', 'html', 'HTML-страница'], ['newCss', 'css', 'Стили CSS'], ['newJs', 'js', 'JavaScript'],
-  ].map(([id, t, label]) => ({ label, badge: TYPES[t].badge, badgeColor: TYPES[t].color, run: () => runCmd(id) }));
+  ].map(([id, t, label]) => ({ label, badge: TYPES[t].badge, badgeColor: TYPES[t].color, run: () => runCmd(id) })).concat(SEP, mi('designNewPage', { icon: 'layout', label: 'Страница из шаблона…' }));
 }
 const LANG_LIST = [['plaintext', 'Обычный текст'], ['sql', 'SQL'], ['vba', 'VBA'], ['json', 'JSON'], ['markdown', 'Markdown'], ['html', 'HTML'], ['css', 'CSS'], ['javascript', 'JavaScript'],
   ['typescript', 'TypeScript'], ['xml', 'XML'], ['python', 'Python'], ['powershell', 'PowerShell'], ['yaml', 'YAML'], ['ini', 'INI'], ['csharp', 'C#']];
@@ -107,6 +107,7 @@ const MENUS = {
   'Файл': () => [
     mi('newFile', { icon: 'file-plus' }),
     msub('Новый файл с типом', newFileMenuItems),
+    mi('designNewPage', { icon: 'layout' }),
     mi('openFile', { icon: 'file' }),
     mi('openFolder', { icon: 'folder-open', label: 'Открыть папку…' }),
     { label: 'Недавние проекты…', icon: 'clock', run: () => openRecentDialog() },
