@@ -8,6 +8,7 @@ function runCmd(id, ...args) {
   if (!c) return;
   if (c.needsTab && !state.active) { toast('Нет открытого файла', 'warn', 1500); return; }
   try {
+    if (side.focused && sideRunCmd(c)) return;
     macroOnCmd(id);
     macro.depth++; // то, что команда делает внутри, в макрос отдельно не пишется
     let r;
@@ -16,7 +17,7 @@ function runCmd(id, ...args) {
     return r;
   } catch (e) { console.error(e); toast(e.message || String(e), 'error', 5000); }
 }
-const trig = id => () => { if (!state.active || !editor.getModel()) return; if (mdLiveOn() && mdLiveTrig(id)) return; editor.focus(); editor.trigger('codepad', id, null); };
+const trig = id => Object.assign(() => { if (!state.active || !editor.getModel()) return; if (mdLiveOn() && mdLiveTrig(id)) return; editor.focus(); editor.trigger('codepad', id, null); }, { trig: true });
 const kbd = s => isMac ? s.replace(/Ctrl/g, '⌘').replace(/Alt/g, '⌥') : s;
 
 /* ---------- Правки текста ---------- */

@@ -3,7 +3,7 @@
    Записываются команды Monaco (набор текста, движение курсора,
    удаление…) и команды CodePad.
    ============================================================ */
-const macro = { rec: false, steps: [], last: [], playing: false, depth: 0 };
+const macro = { rec: false, steps: [], last: [], playing: false, depth: 0, buf: null };
 const MACRO_SKIP = /^(macro|palette|settings|save|open|close|ai|gh|db|tour|tab|next|prev)/;
 
 function macroInit() {
@@ -17,9 +17,27 @@ function macroInit() {
     macro.depth++;
     try { return run(id, ...args); } finally { macro.depth--; }
   };
+  // вставка идёт мимо команд; текст запоминаем на случай, если при повторе буфер не прочитать
+  editor.onDidPaste(e => {
+    if (!macro.rec || macro.playing) return;
+    const prev = macro.steps[macro.steps.length - 1];
+    if (prev && prev.cmd === 'paste') macro.steps.pop();
+    macro.steps.push({ paste: editor.getModel().getValueInRange(e.range) });
+  });
+}
+/** Буфер обмена внутри повтора: вырезанное в макросе вставляется сразу, без обращений к системному буферу */
+function macroClip(cut) {
+  const m = editor.getModel(), edits = [], parts = [];
+  for (const s of editor.getSelections()) {
+    const r = s.isEmpty() ? new monaco.Range(s.startLineNumber, 1, Math.min(s.startLineNumber + 1, m.getLineCount()), s.startLineNumber < m.getLineCount() ? 1 : m.getLineMaxColumn(s.startLineNumber)) : s;
+    parts.push(m.getValueInRange(r)); edits.push({ range: r, text: '' });
+  }
+  macro.buf = parts.join('\n');
+  if (cut) editor.executeEdits('macro', edits);
 }
 function macroStep(id, a) {
   if (!macro.rec || macro.playing || macro.depth || !editor.hasTextFocus()) return;
+  if (/clipboardPaste/.test(id)) return; // запишет onDidPaste
   if (/^(cp\.|_|vscode|setContext)/.test(id) || id.includes(':cp.') || /suggest|showHover/i.test(id)) return;
   let args = null;
   try { if (a != null) args = JSON.parse(JSON.stringify(a)); } catch { return; }
@@ -47,7 +65,8 @@ async function macroPlay(steps, times = 1, toEnd = false) {
   if (!steps || !steps.length) { toast('Макрос ещё не записан', 'info', 1800); return; }
   if (macro.playing) return;
   const m = editor.getModel(), cs = editor._commandService;
-  macro.playing = true;
+  macro.playing = true; macro.buf = null;
+  if (steps.some(s => s.paste != null || s.cmd === 'paste') && navigator.clipboard && navigator.clipboard.readText) { try { macro.buf = await navigator.clipboard.readText(); } catch { /* нет разрешения — вставим записанный текст */ } }
   editor.focus();
   editor.pushUndoStop();
   try {
@@ -56,7 +75,9 @@ async function macroPlay(steps, times = 1, toEnd = false) {
       const line = editor.getPosition().lineNumber, left = m.getLineCount() - line, ver = m.getVersionId();
       for (const s of steps) {
         if (editor.getModel() !== m) return;
-        if (s.cmd) await runCmd(s.cmd); else if (s.id === 'type') editor.trigger('macro', 'type', s.args); else await cs.executeCommand(s.id, s.args == null ? undefined : s.args);
+        if (s.paste != null || s.cmd === 'paste') editor.executeEdits('macro', editor.getSelections().map(range => ({ range, text: macro.buf != null ? macro.buf : s.paste || '', forceMoveMarkers: true })));
+        else if (s.cmd === 'cut' || s.cmd === 'copy' || /clipboard(Cut|Copy)/.test(s.id || '') || s.id === 'cut' || s.id === 'copy') macroClip(s.cmd === 'cut' || /cut/i.test(s.id || ''));
+        else if (s.cmd) await runCmd(s.cmd); else if (s.id === 'type') editor.trigger('keyboard', 'type', s.args); else await cs.executeCommand(s.id, s.args == null ? undefined : s.args);
       }
       if (toEnd) {
         const now = m.getLineCount() - editor.getPosition().lineNumber;

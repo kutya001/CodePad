@@ -41,6 +41,12 @@ test('Столбец чисел и сводка', () => {
   const s = cp.textNumStats('1 200,50\n-0,5\nитого');
   assert.equal(s.count, 2); assert.equal(s.sum, 1200);
 });
+test('Число в строке: соседние столбцы не склеиваются', () => {
+  assert.equal(cp.textLineOp('10\t1\n5\t100\n7\t3', 'sortNumAsc'), '5\t100\n7\t3\n10\t1');
+  assert.equal(cp.textLineOp('Заказ 13 1\nЗаказ 12 45', 'sortNumAsc'), 'Заказ 12 45\nЗаказ 13 1');
+  assert.equal(cp.textNumOf('итого 1 234 567,5 сом'), 1234567.5);
+  assert.equal(cp.textNumOf('12 4500'), 12);
+});
 test('Автозакрытие тегов и блоков', () => {
   assert.equal(cp.smartCloseTag('<div class="a">', ''), 'div');
   assert.ok(!cp.smartCloseTag('<br>', ''));

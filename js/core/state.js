@@ -33,5 +33,5 @@ function settingsMigrate(saved) {
 let settings = Object.assign({}, DEFAULT_SETTINGS, settingsMigrate(LS.get('settings', null)));
 function saveSettings() { LS.set('settings', settings); }
 
-const state = { project: null, tabs: [], active: null, fileIndex: null, sqlNames: null, sqlNamesVer: 0, webPage: null, closed: [] };
+const state = { project: null, tabs: [], active: null, fileIndex: null, sqlNames: null, sqlNamesVer: 0, webPage: null, closed: [], looseWait: null };
 let editor = null;

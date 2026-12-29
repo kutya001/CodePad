@@ -14,9 +14,9 @@ function textLines(text, fn) {
   return out.join(nl);
 }
 const textCmp = (a, b) => a.localeCompare(b, 'ru', { numeric: true, sensitivity: 'base' });
-/** Число в строке: первое найденное, запятая — как точка */
+/** Число в строке: первое найденное, запятая — как точка; пробел внутри — только между тысячами (1 200 300) */
 function textNumOf(s) {
-  const m = /-?\d[\d\s\u00a0]*(?:[.,]\d+)?/.exec(s);
+  const m = /-?(?:\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?!\d)|\d+)(?:[.,]\d+)?/.exec(s);
   return m ? parseFloat(m[0].replace(/[\s\u00a0]/g, '').replace(',', '.')) : null;
 }
 const TEXT_LINE_OPS = {

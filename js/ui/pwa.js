@@ -61,6 +61,7 @@ function pwaWatchUpdate(reg) {
       el('div', { class: 'tour-row' }, el('button', { class: 'btn btn-sm', type: 'button', text: 'Позже', onclick: () => card.remove() }),
         el('button', { class: 'btn btn-sm btn-primary', type: 'button', text: 'Обновить', onclick: async () => {
           for (const t of state.tabs) if (isDirty(t)) await saveDraft(t);
+          if (w.state === 'activated' || w.state === 'redundant') { location.reload(); return; } // обновили из другого окна
           navigator.serviceWorker.addEventListener('controllerchange', () => location.reload(), { once: true });
           w.postMessage('skip');
         } })));

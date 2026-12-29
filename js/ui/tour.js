@@ -101,6 +101,7 @@ function tourStart(id) {
   const offer = $('.tour-offer'); if (offer) offer.remove();
   tour.lesson = TOUR_LESSONS.find(l => l.id === id);
   tour.panels = [settings.sidebar, settings.rightPanel];
+  tour.modes = [settings.mdMode, settings.webMode];
   tour.back = state.active;
   tour.steps = tour.lesson.steps.filter(s => s.phone !== false || !tourPhone());
   document.body.append(el('div', { id: 'tourSpot' }), el('div', { id: 'tourCard', role: 'dialog', 'aria-label': 'Обучение' }));
@@ -179,7 +180,7 @@ function tourStop(silent) {
   const files = tour.tabs.splice(0);
   if (tour.back && state.tabs.includes(tour.back)) activateTab(tour.back, { focus: false });
   for (const t of files) closeTab(t, { force: true });
-  state.closed = state.closed.filter(c => !files.some(t => t.name === c.name && !c.path));
+  if (tour.modes) [settings.mdMode, settings.webMode] = tour.modes;
   if (tour.panels) tourPanels(...tour.panels);
   saveSettings();
   if (!silent && !tourPhone() && editor.getModel() && state.active && VIEW_WITH_EDITOR.has(state.active.viewMode)) editor.focus();

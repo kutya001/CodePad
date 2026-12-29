@@ -2,7 +2,7 @@
    Второе окно редактора («Клонировать в другой вид»): тот же или
    другой файл рядом, с общей моделью — правки видны сразу в обоих.
    ============================================================ */
-const side = { ed: null, tab: null, sync: false, lock: 0 };
+const side = { ed: null, tab: null, sync: false, lock: 0, focused: false };
 
 function sideOpen(tab) {
   const host = $('#editorSide');
@@ -16,6 +16,8 @@ function sideOpen(tab) {
     side.ed = monaco.editor.create(box, Object.assign({ model: null, automaticLayout: true }, editorLook()));
     side.ed.onDidScrollChange(e => sideSync(side.ed, editor, e));
     editor.onDidScrollChange(e => sideSync(editor, side.ed, e));
+    side.ed.onDidFocusEditorWidget(() => { side.focused = true; });
+    editor.onDidFocusEditorWidget(() => { side.focused = false; });
   }
   side.tab = tab;
   side.ed.setModel(tab.model);
@@ -44,10 +46,30 @@ function sideRender() {
 }
 function sideClose() {
   if (!side.tab) return;
-  side.tab = null;
+  side.tab = null; side.focused = false;
   if (side.ed) side.ed.setModel(null);
   applyViewLayout();
   if (editor.getModel()) editor.focus();
+}
+/* Курсор во втором окне — команды из меню и с клавиш относятся к его файлу */
+const SIDE_FILE = { save: t => saveTab(t), saveAs: t => saveTab(t, { as: true }), closeTab: t => closeTab(t) };
+const SIDE_SAME = new Set(['dupLine', 'delLine', 'moveUp', 'moveDown', 'comment', 'upper', 'lower', 'sortLines', 'sortLinesDesc', 'uniqueLines', 'markClear']);
+/** true — команда выполнена для второго окна */
+function sideRunCmd(c) {
+  const tab = side.tab;
+  if (!side.focused || !tab || !c.needsTab || $('#editorSide').hidden || /^(side|view|tab|pin|zoom)/.test(c.id)) return false;
+  if (SIDE_FILE[c.id]) { const r = SIDE_FILE[c.id](tab); if (r && r.catch) r.catch(e => { console.error(e); toast(e.message || String(e), 'error', 5000); }); return true; }
+  if (!c.run.trig && !SIDE_SAME.has(c.id) && !/^(bm|mark\d|case|ln(?!Split))/.test(c.id)) {
+    // команда с окном или ожиданием: открываем этот файл в основном редакторе на том же месте
+    const sel = side.ed.getSelections();
+    if (state.active !== tab) activateTab(tab);
+    editor.setSelections(sel); editor.focus();
+    return false;
+  }
+  const main = editor, active = state.active, mode = tab.viewMode;
+  editor = side.ed; state.active = tab; tab.viewMode = 'editor';
+  try { c.run(); } finally { editor = main; state.active = active; tab.viewMode = mode; }
+  return true;
 }
 /** Вкладку закрыли — второе окно с ней тоже закрываем */
 function sideOnClose(tab) { if (side.tab === tab) sideClose(); }
