@@ -62,7 +62,7 @@
 .ml-oblique .ml-t-para .ml-field, .ml-oblique .ml-t-item .ml-field, .ml-oblique .ml-t-quote .ml-field { font-family: MdLive, var(--font-ui); }
 .ml-oblique .mh-i { color: inherit; font-style: oblique 12deg; font-synthesis: style; }
 .mh-s { text-decoration: line-through; }
-.mh-h { background: color-mix(in srgb, var(--warn) 32%, transparent); border-radius: 3px; }
+.mh-h { background: var(--marker); border-radius: 3px; }
 .mh-c { background: var(--md-code-bg); color: var(--c-html); border-radius: 3px; box-shadow: 0 0 0 1px var(--md-code-bg); }
 .mh-l { color: var(--md-link); }
 .mh-u { color: var(--muted); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--muted) 40%, transparent); }
