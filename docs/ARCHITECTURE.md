@@ -113,6 +113,12 @@ core       константы, утилиты, состояние, иконки,
 
 **Чистый лист:** `init()` → `restoreUntitled()` → `openBlank()`: пустая безымянная вкладка уступает место первому открытому файлу (`tabIsBlank`, `tabDrop`).
 
+**Markdown:** одна модель Monaco, четыре вида. «Живой» (`ui/md-live.js`) делит текст на блоки (`mdBlocks` из `lang/md-edit.js`), показывает их оформленными; щелчок открывает поле с исходным текстом блока, правка уходит в модель наименьшей заменой (`mdMinEdit`) — отмена, сохранение и черновики общие. `ui/md-assist.js` — общее оформление HTML (`mdHydrate`), формулы, ссылки `[[…]]`, вставка картинок. Любой HTML из Markdown проходит `mdClean()` (`lang/markdown.js`): без форм, полей и кнопок, стили и классы — по списку разрешённых.
+
+**Диаграммы Mermaid:** `renderMermaid()` (`ui/preview.js`) рисует в скрытом `iframe` с `sandbox="allow-scripts"`: библиотека получает текст из файла, а он может быть чужим. Обратно приходит SVG и показывается картинкой.
+
+**Подсветка:** грамматики — `lang/syntax-grammar.js` (T-SQL, VBA, Markdown и др.), категории, темы и правила — `lang/syntax.js` (без DOM), применение к Monaco, highlight.js и экспорту, окно настройки — `ui/syntax-themes.js`. Код вне редактора красить через `syntaxPaintCode()` / `syntaxCodeHtml()`, чтобы цвета совпадали.
+
 **Телефон:** `mobileInit()` (`ui/mobile.js`) при узком экране ставит `body.phone`, строит нижнюю навигацию и ряд клавиш; `showMenu()` и `openModal()` показываются листом снизу (`uiSheetMode()`).
 
 **Обучение:** уроки `TOUR_LESSONS` (`ui/tour.js`): шаг — цель (селектор), текст, проверка `done()`.
@@ -128,6 +134,7 @@ core       константы, утилиты, состояние, иконки,
 | Шаблон проекта | `fs/templates.js` (`PROJECT_TEMPLATES`) |
 | Настройка | `DEFAULT_SETTINGS` (`core/state.js`), окно настроек (`ui/dialogs.js`) |
 | Иконка | `ICONS` (`core/icons.js`), контурные 24×24 в стиле Lucide |
+| Тема подсветки, категория цвета | `lang/syntax.js` (готовые темы, категории), грамматика — `lang/syntax-grammar.js` |
 | Тема | `css/theme.css` — блоки `[data-theme="…"]`, `applyTheme` (`ui/chrome.js`), `cycleTheme` |
 
 ## Хранилища
@@ -143,6 +150,7 @@ core       константы, утилиты, состояние, иконки,
 |---|---|---|
 | Архитектура: подключение, имена, порядок загрузки, слои, версии, PWA | `tools/check.js` | `npm run check` |
 | Логика языков, кодировок, ZIP, схемы БД, правок ИИ | `tests/unit.test.js` | `npm test` |
+| Строки, умный ввод, подсветка, Markdown | `tests/text.test.js`, `tests/syntax.test.js`, `tests/markdown.test.js` | `npm test` |
 | Запуск всего приложения и однофайловой версии в jsdom | `tests/smoke.test.js` | `npm test` (после `npm run build`) |
 | Настройки Claude Code: JSON, хуки, команды, агенты, скиллы, правила | `tests/claude.test.js` | `npm test` |
 
