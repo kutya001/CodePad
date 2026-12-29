@@ -8,9 +8,9 @@ const vm = require('vm');
 
 const ROOT = path.join(__dirname, '..');
 const HEADLESS = new Set([
-  'js/core/config.js', 'js/core/utils.js', 'js/core/state.js', 'js/core/zip.js', 'js/fs/encoding.js',
+  'js/core/config.js', 'js/core/utils.js', 'js/core/state.js', 'js/core/icons.js', 'js/core/zip.js', 'js/fs/encoding.js',
   'js/lang/types.js', 'js/lang/sql.js', 'js/lang/json.js', 'js/lang/vba.js', 'js/lang/markdown.js', 'js/lang/web.js',
-  'js/db/schema.js', 'js/ai/providers.js', 'js/ai/memory.js', 'js/ai/files.js',
+  'js/design/model.js', 'js/db/schema.js', 'js/ai/providers.js', 'js/ai/memory.js', 'js/ai/files.js',
 ]);
 
 /** Скрипты из index.html в порядке подключения */
