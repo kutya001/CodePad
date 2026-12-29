@@ -130,7 +130,7 @@ async function openRecentProject(entry) {
   if (!(await ensurePermission(entry.handle, 'readwrite'))) { toast('Доступ к папке не предоставлен', 'warn'); return; }
   await openProject(entry.handle);
 }
-async function openProject(handle, { restore = true } = {}) {
+async function openProject(handle, { restore = true, quiet = false } = {}) {
   if (state.project) {
     const same = await state.project.handle.isSameEntry(handle).catch(() => false);
     if (same) { toast('Этот проект уже открыт', 'info', 1500); return; }
@@ -150,7 +150,7 @@ async function openProject(handle, { restore = true } = {}) {
   updateTitle(); renderWelcome();
   aiOnProjectChange(); gitOnProjectChange(); dbOnProjectChange();
   setTimeout(() => indexProjectSql(), 400);
-  toast(`Проект «${handle.name}» открыт`, 'ok', 1800);
+  if (!quiet) toast(`Проект «${handle.name}» открыт`, 'ok', 1800);
 }
 async function closeProject() {
   if (!state.project) return true;
@@ -170,8 +170,10 @@ async function autoReopenProject() {
   if (!id) return;
   const e = (await getRecent()).find(r => r.id === id);
   if (!e) return;
-  if (e.vpid) { const h = await VFS.open(e.vpid); if (h) await openProject(h); return; }
-  if (hasFS && e.handle && await ensurePermission(e.handle, 'readwrite', false)) await openProject(e.handle);
+  const panel = settings.sidebar; // при запуске панель остаётся такой, какой её оставили
+  if (e.vpid) { const h = await VFS.open(e.vpid); if (h) await openProject(h, { quiet: true }); }
+  else if (hasFS && e.handle && await ensurePermission(e.handle, 'readwrite', false)) await openProject(e.handle, { quiet: true });
+  settings.sidebar = panel; applyLayout();
 }
 
 /* ---------- Обход файлов ---------- */

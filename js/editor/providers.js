@@ -3,6 +3,20 @@
    всплывающие описания, сворачивание, символы, действия меню,
    события, Emmet
    ============================================================ */
+/** Вид редактора по настройкам — общий для основного и второго окна */
+function editorLook() {
+  const phone = document.body.classList.contains('phone');
+  return {
+    fontSize: settings.fontSize, fontFamily: settings.fontFamily, fontLigatures: false,
+    wordWrap: settings.wordWrap || phone ? 'on' : 'off', wrappingIndent: 'same', minimap: { enabled: settings.minimap && !phone },
+    renderWhitespace: settings.whitespace ? 'all' : 'selection', stickyScroll: { enabled: settings.stickyScroll },
+    lineNumbers: settings.lineNumbers ? 'on' : 'off', lineNumbersMinChars: phone ? 2 : 4, lineDecorationsWidth: phone ? 4 : 10, glyphMargin: !!(state.active && state.active.bmIds && state.active.bmIds.length),
+    smoothScrolling: true, cursorBlinking: 'smooth', cursorSmoothCaretAnimation: 'explicit', renderLineHighlight: 'all', scrollBeyondLastLine: false, mouseWheelZoom: true,
+    bracketPairColorization: { enabled: true }, guides: { bracketPairs: 'active', indentation: true }, matchBrackets: 'always', occurrencesHighlight: 'singleFile',
+    folding: !phone, foldingStrategy: 'auto', showFoldingControls: 'mouseover', unicodeHighlight: { ambiguousCharacters: false }, padding: { top: 4, bottom: phone ? 60 : 4 },
+    scrollbar: phone ? { verticalScrollbarSize: 14, horizontalScrollbarSize: 14 } : { verticalScrollbarSize: 12, horizontalScrollbarSize: 12 },
+  };
+}
 function createEditor() {
   registerLanguages();
   try {
@@ -10,20 +24,17 @@ function createEditor() {
     monaco.languages.typescript.javascriptDefaults.setDiagnosticsOptions({ noSemanticValidation: true, noSyntaxValidation: false });
     monaco.languages.typescript.javascriptDefaults.setCompilerOptions({ allowNonTsExtensions: true, allowJs: true, target: monaco.languages.typescript.ScriptTarget.ES2020, lib: ['es2020', 'dom', 'dom.iterable'] });
   } catch (e) { console.warn(e); }
-  editor = monaco.editor.create($('#editorHost'), {
-    model: null, theme: 'cp-' + settings.theme, automaticLayout: true,
-    fontSize: settings.fontSize, fontFamily: settings.fontFamily, fontLigatures: false,
-    wordWrap: settings.wordWrap ? 'on' : 'off', minimap: { enabled: settings.minimap }, renderWhitespace: settings.whitespace ? 'all' : 'selection',
-    stickyScroll: { enabled: settings.stickyScroll }, smoothScrolling: true, cursorBlinking: 'smooth', cursorSmoothCaretAnimation: 'on',
-    bracketPairColorization: { enabled: true }, guides: { bracketPairs: 'active', indentation: true },
-    renderLineHighlight: 'all', scrollBeyondLastLine: false, mouseWheelZoom: true, linkedEditing: true,
-    suggest: { showWords: true, preview: true }, quickSuggestions: { other: true, comments: false, strings: false },
-    folding: true, foldingStrategy: 'auto', showFoldingControls: 'mouseover', unicodeHighlight: { ambiguousCharacters: false },
-    dragAndDrop: true, multiCursorModifier: 'alt', fixedOverflowWidgets: true, padding: { top: 6 },
-  });
+  editor = monaco.editor.create($('#editorHost'), Object.assign({
+    model: null, theme: 'cp-' + settings.theme, automaticLayout: true, readOnly: false,
+    // меню правой кнопки рисуем сами (js/ui/text-tools.js), оно понятнее и короче
+    contextmenu: false, linkedEditing: true, dragAndDrop: true, multiCursorModifier: 'alt', fixedOverflowWidgets: true,
+    suggest: { showWords: true, preview: true, localityBonus: true }, quickSuggestions: { other: true, comments: false, strings: false },
+    suggestSelection: 'recentlyUsedByPrefix', wordBasedSuggestions: 'allDocuments', acceptSuggestionOnCommitCharacter: false,
+  }, editorLook()));
   registerProviders();
   registerEditorActions();
   setupEditorEvents();
+  typingInit(); marksInit(); macroInit(); sideInit();
   if (settings.emmet) setupEmmet();
 }
 
@@ -105,6 +116,7 @@ function registerProviders() {
   L.registerHoverProvider('sql', { provideHover: (model, pos) => dbHover(model, pos) });
   L.registerCompletionItemProvider('vba', {
     provideCompletionItems(model, pos) {
+      if (/\.\w*$/.test(model.getLineContent(pos.lineNumber).slice(0, pos.column - 1))) return { suggestions: [] }; // после точки — свойства объекта (js/editor/typing.js)
       const range = wordRange(model, pos);
       const items = [];
       for (const k of VBA_KEYWORDS) items.push({ label: k, kind: K.Keyword, insertText: k, range, sortText: '3' + k });
@@ -190,14 +202,9 @@ function sqlNameList(a) {
 
 /* ---------- Действия в контекстном меню и палитре команд ---------- */
 function registerEditorActions() {
-  const add = (id, label, run, group, order, keys) => editor.addAction({ id: 'cp.' + id, label, run: () => run(), contextMenuGroupId: group, contextMenuOrder: order, keybindings: keys });
-  add('aiEdit', 'ИИ: Изменить выделенное…', () => runCmd('aiEdit'), '0_ai', 1);
-  add('aiExplain', 'ИИ: Объяснить код', () => runCmd('aiExplain'), '0_ai', 2);
-  add('aiFix', 'ИИ: Найти ошибки', () => runCmd('aiFix'), '0_ai', 3);
-  add('aiChat', 'ИИ: Открыть чат', () => runCmd('aiChat'), '0_ai', 4);
-  add('compareSaved', 'Сравнить с сохранённым', () => runCmd('compareSaved'), '9_cutcopypaste', 20);
+  const add = (id, label, run) => editor.addAction({ id: 'cp.' + id, label, run: () => run() });
   // остальные команды CodePad — в палитре F1
-  const skip = new Set(['undo', 'redo', 'find', 'replace', 'gotoLine', 'gotoSymbol', 'comment', 'dupLine', 'delLine', 'moveUp', 'moveDown', 'selectAllOcc', 'upper', 'lower', 'trimTrailing', 'toSpaces', 'toTabs', 'foldAll', 'unfoldAll', 'palette', 'aiEdit', 'aiExplain', 'aiFix', 'aiChat', 'compareSaved']);
+  const skip = new Set(['undo', 'redo', 'find', 'replace', 'gotoLine', 'gotoSymbol', 'comment', 'dupLine', 'delLine', 'moveUp', 'moveDown', 'selectAllOcc', 'upper', 'lower', 'trimTrailing', 'toSpaces', 'toTabs', 'foldAll', 'unfoldAll', 'palette', 'cut', 'copy', 'paste', 'selectAll', 'findNext', 'findPrev', 'suggest', 'paramHints', 'newInProject']);
   for (const id of Object.keys(CMD)) if (!skip.has(id)) add(id, 'CodePad: ' + CMD[id].label, () => runCmd(id));
   // Monaco: F7 — следующее отличие в окне сравнения
 }

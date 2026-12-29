@@ -26,6 +26,8 @@ async function init() {
     mdLiveInit();
     designInit();
     setupDnD();
+    mobileInit();
+    editorContextInit();
     vbaClipInit(); // раньше onGlobalKey: команда должна знать раскладку нажатой клавиши
     window.addEventListener('keydown', onGlobalKey, true);
     pwaInit();
@@ -38,10 +40,10 @@ async function init() {
     renderTree(); renderTabs(); renderToolbar(); updateStatus(); updateTitle(); renderRightPanel();
     aiRenderTop();
     gitRender();
-    showWelcome();
     await restoreUntitled();
+    if (!state.tabs.length) openBlank(); // сразу чистый лист — можно печатать
     await autoReopenProject();
-    if (!state.tabs.length) showWelcome();
+    await restoreLoose();
   } catch (e) {
     console.error(e);
     fatal('Не удалось запустить CodePad', e && e.stack ? e.message : String(e));
@@ -50,6 +52,7 @@ async function init() {
   const boot = $('#boot');
   boot.classList.add('hide');
   setTimeout(() => boot.remove(), 400);
+  tourOffer();
   // внешние изменения файлов — при возврате в окно
   const ext = debounce(() => checkAllExternal(), 300);
   window.addEventListener('focus', ext);

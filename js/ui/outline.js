@@ -47,7 +47,12 @@ function analyzeActive() {
   }
   renderRightPanel();
 }
-const analyzeSoon = debounce(() => analyzeActive(), 350);
+/** Разбор после ввода: чем дольше он идёт на большом файле, тем реже запускаем — печатать остаётся легко */
+let analyzeTimer = 0, analyzeCost = 0;
+function analyzeSoon() {
+  clearTimeout(analyzeTimer);
+  analyzeTimer = setTimeout(() => { const t0 = performance.now(); analyzeActive(); analyzeCost = performance.now() - t0; }, clamp(250 + analyzeCost * 8, 250, 3000));
+}
 
 function setOwnMarkers(t) {
   const m = t.model;

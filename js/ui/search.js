@@ -48,37 +48,43 @@ function hitSnippet(h) {
   const post = line.slice(h.col - 1 + h.len, h.col - 1 + h.len + 80);
   return el('span', { class: 'hit-text' }, lead + pre, el('mark', { text: mid }), post);
 }
-async function runFindInFiles() {
-  const q = $('#fifQuery').value;
-  const out = $('#fifResults'), st = $('#fifStatus');
-  if (!q) { out.innerHTML = ''; st.textContent = ''; return; }
-  if (!state.project) { st.textContent = 'Сначала откройте проект.'; return; }
-  let re;
-  try { re = buildSearchRegex(q, { matchCase: $('#fifCase').classList.contains('on'), word: $('#fifWord').classList.contains('on'), regex: $('#fifRegex').classList.contains('on') }); }
-  catch (e) { st.textContent = 'Ошибка в регулярном выражении: ' + e.message; return; }
-  const mask = parseMask($('#fifMask').value);
-  const token = ++fifToken;
-  out.innerHTML = ''; st.textContent = 'Поиск…';
-  let files = 0, matches = 0, scanned = 0, truncated = false;
-  for await (const f of walkFiles(state.project.handle)) {
-    if (token !== fifToken) return;
+/** Условия поиска из формы; null — искать нечего или ошибка (она уже показана) */
+function fifQueryRe() {
+  const q = $('#fifQuery').value, st = $('#fifStatus');
+  if (!q) { st.textContent = 'Введите, что искать.'; return null; }
+  try { return buildSearchRegex(q, { matchCase: $('#fifCase').classList.contains('on'), word: $('#fifWord').classList.contains('on'), regex: $('#fifRegex').classList.contains('on') }); }
+  catch (e) { st.textContent = 'Ошибка в регулярном выражении: ' + e.message; return null; }
+}
+/** Все текстовые файлы, где ищем: проект, а без проекта — открытые вкладки */
+async function* fifFiles() {
+  const mask = parseMask($('#fifMask').value), seen = new Set();
+  if (state.project) for await (const f of walkFiles(state.project.handle)) {
     if (!maskMatch(mask, f) || BINARY_EXT.has(extOf(f.name))) continue;
-    scanned++;
-    let text;
     const tab = findTabByPath(f.path);
-    if (tab) text = tab.model.getValue();
-    else {
-      try {
-        const file = await f.handle.getFile();
-        if (file.size > 4 * 1024 * 1024) continue;
-        const bytes = new Uint8Array(await file.arrayBuffer());
-        const enc = detectEncoding(bytes, extOf(f.name));
-        if (isProbablyBinary(bytes) && !enc.startsWith('utf-16')) continue;
-        text = decodeBytes(bytes, enc);
-      } catch { continue; }
-    }
-    const hits = searchText(text, re, 300);
-    if (hits.length) { files++; matches += hits.length; out.append(fifGroup(f, hits)); }
+    if (tab) { seen.add(tab); yield { f, tab, text: tab.model.getValue() }; continue; }
+    try {
+      const file = await f.handle.getFile();
+      if (file.size > 4 * 1024 * 1024) continue;
+      const bytes = new Uint8Array(await file.arrayBuffer()), enc = detectEncoding(bytes, extOf(f.name));
+      if (isProbablyBinary(bytes) && !enc.startsWith('utf-16')) continue;
+      yield { f, tab: null, enc, bytes, text: decodeBytes(bytes, enc) };
+    } catch { /* файл не читается — пропускаем */ }
+  }
+  for (const tab of state.tabs) if (!seen.has(tab) && maskMatch(mask, { name: tab.name, path: tab.path || tab.name })) yield { f: { name: tab.name, path: tab.path || tab.name }, tab, text: tab.model.getValue() };
+}
+async function runFindInFiles() {
+  const out = $('#fifResults'), st = $('#fifStatus');
+  out.innerHTML = '';
+  const re = fifQueryRe();
+  if (!re) return;
+  const token = ++fifToken;
+  st.textContent = 'Поиск…';
+  let files = 0, matches = 0, scanned = 0, truncated = false;
+  for await (const x of fifFiles()) {
+    if (token !== fifToken) return;
+    scanned++;
+    const hits = searchText(x.text, re, 300);
+    if (hits.length) { files++; matches += hits.length; out.append(fifGroup(x.f, hits, x.tab)); }
     if (scanned % 25 === 0) { st.textContent = `Поиск… просмотрено файлов: ${scanned}`; await sleep(0); }
     if (matches >= 5000) { truncated = true; break; }
   }
@@ -87,7 +93,63 @@ async function runFindInFiles() {
     ? `${matches} ${plural(matches, 'совпадение', 'совпадения', 'совпадений')} в ${files} ${plural(files, 'файле', 'файлах', 'файлах')}${truncated ? ' (показаны первые 5000)' : ''}`
     : `Ничего не найдено (просмотрено файлов: ${scanned})`;
 }
-function fifGroup(f, hits) {
+/** Замена с учётом режима: в обычном поиске «$1» — просто текст, в регулярном — группа, \n и \t — перенос и табуляция */
+function searchReplaceText(text, re, to, regex) {
+  let n = 0;
+  const repl = regex ? to.replace(/\\n/g, '\n').replace(/\\t/g, '\t') : to.replace(/\$/g, '$$$$');
+  // по строкам, как и сам поиск: «^» и «$» — начало и конец строки
+  const out = text.split(/(\r\n|\r|\n)/).map((line, i) => {
+    if (i % 2) return line;
+    const k = [...line.matchAll(new RegExp(re.source, re.flags))].length;
+    n += k;
+    return k ? line.replace(new RegExp(re.source, re.flags), repl) : line;
+  });
+  return { n, text: n ? out.join('') : text };
+}
+async function runReplaceInFiles() {
+  const re = fifQueryRe(), st = $('#fifStatus'), to = $('#fifReplace').value;
+  if (!re) return;
+  const token = ++fifToken, list = [];
+  st.textContent = 'Подсчёт замен…';
+  for await (const x of fifFiles()) {
+    if (token !== fifToken) return;
+    const r = searchReplaceText(x.text, re, to, $('#fifRegex').classList.contains('on'));
+    if (r.n && r.text !== x.text) list.push(Object.assign(x, { n: r.n, out: r.text }));
+  }
+  if (!list.length) { st.textContent = 'Заменять нечего.'; return; }
+  const total = list.reduce((a, x) => a + x.n, 0);
+  const rows = el('div', { class: 'rep-list' });
+  for (const x of list) {
+    x.box = el('input', { type: 'checkbox', checked: true });
+    rows.append(el('label', { class: 'check', title: x.f.path }, x.box, el('span', { class: 'badge', text: badgeFor(x.f.name), style: { '--bc': `var(${colorVarFor(x.f.name)})` } }), el('span', { class: 'flex1', text: x.f.path }), el('span', { class: 'cp-count', text: x.n })));
+  }
+  const ok = await openModal({
+    title: 'Заменить в файлах', width: 560,
+    body: el('div', null, el('div', { class: 'modal-text', text: `«${$('#fifQuery').value}» → «${to}»\nНайдено: ${total}. Открытые файлы можно вернуть через ${kbd('Ctrl+Z')}, остальные будут сразу записаны.` }), rows),
+    buttons: [{ label: 'Отмена', value: null }, { label: 'Заменить', primary: true, value: true }],
+  });
+  if (!ok) { st.textContent = 'Замена отменена.'; return; }
+  let files = 0, n = 0;
+  const bad = [];
+  for (const x of list.filter(x => x.box.checked)) {
+    try {
+      if (x.tab) {
+        x.tab.model.pushStackElement();
+        x.tab.model.pushEditOperations([], [{ range: x.tab.model.getFullModelRange(), text: x.out }], () => null);
+        x.tab.model.pushStackElement();
+      } else {
+        if (unencodableChars(x.out, x.enc).length) throw new Error('символы не помещаются в ' + ENC_SHORT[x.enc]);
+        await writeHandle(x.f.handle, encodeText(x.out, x.enc).bytes);
+      }
+      files++; n += x.n;
+    } catch (e) { console.warn(e); bad.push(x.f.name + ': ' + (e.message || e)); }
+  }
+  toast(`Заменено: ${n} в ${files} ${plural(files, 'файле', 'файлах', 'файлах')}`, 'ok', 2600);
+  if (bad.length) toast('Не удалось: ' + bad.slice(0, 5).join('; '), 'error', 7000);
+  if (git.link) gitStatusSoon();
+  runFindInFiles();
+}
+function fifGroup(f, hits, tab) {
   const g = el('div', { class: 'fif-group' });
   const head = el('div', { class: 'fif-head', title: f.path },
     el('span', { class: 'tree-chev open', html: icon('chevron-right') }),
@@ -100,8 +162,9 @@ function fifGroup(f, hits) {
     list.append(el('div', {
       class: 'fif-hit', title: h.text.trim().slice(0, 300),
       onclick: async () => {
-        const t = await openFileByPath(f.path);
-        if (t) { const r = new monaco.Range(h.line, h.col, h.line, h.col + h.len); editor.setSelection(r); editor.revealRangeInCenterIfOutsideViewport(r); editor.focus(); }
+        const t = tab && state.tabs.includes(tab) ? tab : state.project ? await openFileByPath(f.path) : null;
+        if (t && t !== state.active) activateTab(t);
+        if (t) { if (!VIEW_WITH_EDITOR.has(t.viewMode)) setViewMode('editor'); const r = new monaco.Range(h.line, h.col, h.line, h.col + h.len); editor.setSelection(r); editor.revealRangeInCenterIfOutsideViewport(r); editor.focus(); }
       }
     }, el('span', { class: 'hit-line', text: h.line }), hitSnippet(h)));
   }

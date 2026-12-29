@@ -18,6 +18,9 @@ function applyLayout() {
     $('#rightPanel').classList.toggle('ai-mode', tab === 'ai');
     if (tab === 'ai' && !ai.built) aiBuildPanel();
   }
+  $('#toolbar').hidden = !settings.toolbar && !document.body.classList.contains('phone');
+  document.body.classList.toggle('has-toolbar', !$('#toolbar').hidden);
+  $('#statusbar').hidden = !settings.statusbar;
   if (editor) editor.layout();
   renderToolbarState();
   fitTypeToolsSoon();
@@ -25,19 +28,21 @@ function applyLayout() {
 
 /* ---------- Разделители ---------- */
 function setupSplitters() {
-  const drag = (splitter, onMove, onEnd) => splitter.addEventListener('mousedown', e => {
+  const drag = (splitter, onMove, onEnd) => splitter.addEventListener('pointerdown', e => {
     if (e.button !== 0) return;
     e.preventDefault();
+    try { splitter.setPointerCapture(e.pointerId); } catch { /* указатель уже отпущен */ }
     splitter.classList.add('dragging'); document.body.classList.add('resizing');
     const move = ev => onMove(ev);
-    const up = () => { splitter.classList.remove('dragging'); document.body.classList.remove('resizing'); removeEventListener('mousemove', move); removeEventListener('mouseup', up); saveSettings(); onEnd && onEnd(); };
-    addEventListener('mousemove', move); addEventListener('mouseup', up);
+    const up = () => { splitter.classList.remove('dragging'); document.body.classList.remove('resizing'); removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); saveSettings(); onEnd && onEnd(); };
+    addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up);
   });
   drag($('#splitLeft'), e => { settings.sidebarW = clamp(e.clientX, 170, Math.min(560, innerWidth * 0.45)); document.documentElement.style.setProperty('--sb-w', settings.sidebarW + 'px'); editor && editor.layout(); }, fitTypeTools);
   drag($('#splitRight'), e => { settings.rightW = clamp(innerWidth - e.clientX, 220, Math.min(760, innerWidth * 0.55)); document.documentElement.style.setProperty('--rp-w', settings.rightW + 'px'); editor && editor.layout(); }, fitTypeTools);
   drag($('#splitMd'), e => {
     const r = $('#work').getBoundingClientRect();
-    settings.mdSplit = clamp((e.clientX - r.left) / r.width, 0.15, 0.85);
+    const col = getComputedStyle($('#work')).flexDirection === 'column'; // на телефоне просмотр снизу
+    settings.mdSplit = clamp(col ? (e.clientY - r.top) / r.height : (e.clientX - r.left) / r.width, 0.15, 0.85);
     $('#editorHost').style.flex = `0 0 ${(settings.mdSplit * 100).toFixed(2)}%`;
     editor && editor.layout();
   });
@@ -91,6 +96,8 @@ function setupSidebar() {
   for (const id of ['#fifCase', '#fifWord', '#fifRegex']) $(id).addEventListener('click', e => { e.currentTarget.classList.toggle('on'); if ($('#fifQuery').value) runFindInFiles(); });
   for (const id of ['#fifQuery', '#fifMask']) $(id).addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); runFindInFiles(); } });
   $('#fifGo').addEventListener('click', () => runFindInFiles());
+  $('#fifReplaceGo').addEventListener('click', () => runReplaceInFiles());
+  $('#fifReplace').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); runReplaceInFiles(); } });
   $('#tree').addEventListener('contextmenu', e => { if (e.target === $('#tree') && state.project) { e.preventDefault(); treeContextMenu(state.project.root, e.clientX, e.clientY); } });
   renderTreeFilter();
 }
@@ -100,9 +107,13 @@ function setupRightPanel() {
 }
 
 /* ---------- Горячие клавиши ---------- */
-const KEYS_IN_INPUTS = new Set(['save', 'saveAs', 'saveAll', 'quickOpen', 'palette', 'toggleSidebar', 'toggleRight', 'aiChat', 'nextTab', 'prevTab', 'settings', 'findInFiles', 'openFile', 'openFolder']);
+const KEYS_IN_INPUTS = new Set(['save', 'saveAs', 'saveAll', 'quickOpen', 'palette', 'toggleSidebar', 'toggleRight', 'aiChat', 'nextTab', 'prevTab', 'settings', 'findInFiles', 'replaceInFiles', 'openFile', 'openFolder', 'newFile', 'closeTab', 'reopenTab', 'zen']);
 const normCombo = s => { const p = s.split('+'); const key = p.pop(); return [...['Ctrl', 'Alt', 'Shift'].filter(m => p.includes(m)), key].join('+'); };
-const KEYS_NORM = Object.fromEntries(Object.entries(KEYMAP).map(([k, v]) => [normCombo(k), v]));
+let KEYS_NORM = {};
+function keysRebuild() { KEYS_NORM = Object.fromEntries(Object.entries(Object.assign({}, KEYMAP, settings.nppKeys ? NPP_KEYS : null)).map(([k, v]) => [normCombo(k), v])); }
+keysRebuild();
+/** Команды, которые правят текст: их клавиши действуют, только когда курсор в редакторе */
+const KEYS_IN_EDITOR = new Set([...Object.values(NPP_KEYS), 'bmToggle', 'bmNext', 'bmPrev', 'columnEdit', 'formatDoc']);
 function comboOf(e) {
   let k = e.code;
   if (/^Key[A-Z]$/.test(k)) k = k.slice(3);
@@ -118,6 +129,7 @@ function onGlobalKey(e) {
   if (e.isComposing) return;
   const id = KEYS_NORM[comboOf(e)];
   if (!id) {
+    if (e.key === 'Escape' && document.body.classList.contains('zen') && !$('.modal-back') && !openMenuEl && !$('.find-widget.visible, .suggest-widget.visible, .rename-box')) { runCmd('zen'); return; }
     if (e.key === 'Escape' && isDiffOpen() && !$('.modal-back') && !openMenuEl) { e.preventDefault(); closeDiff(); }
     if (e.key === 'Escape' && ai.busy && document.activeElement && document.activeElement.closest && document.activeElement.closest('#paneAi')) aiStop();
     if (e.key === 'F7' && isDiffOpen()) { e.preventDefault(); diffNav(e.shiftKey ? -1 : 1); }
@@ -134,7 +146,7 @@ function onGlobalKey(e) {
   if (id === 'webConsole' && !(t && previewKind(t) === 'web')) return;
   if (id === 'aiEdit' && !t) return;
   if (id === 'vbaCopyVbe' && !(t && t.type === 'vba')) return;
-  if (id === 'formatDoc' && (!t || !inEditor && a !== document.body)) return;
+  if (KEYS_IN_EDITOR.has(id) && (!t || !inEditor && a !== document.body || !VIEW_WITH_EDITOR.has(t.viewMode))) return;
   if (isDiffOpen() && ['formatDoc', 'aiEdit', 'webRun'].includes(id)) return;
   e.preventDefault(); e.stopPropagation();
   runCmd(id);

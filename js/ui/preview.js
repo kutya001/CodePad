@@ -20,6 +20,7 @@ function applyViewLayout() {
   sp.hidden = mode !== 'split';
   host.hidden = mode !== 'editor' && mode !== 'split';
   host.style.flex = mode === 'split' ? `0 0 ${(settings.mdSplit * 100).toFixed(2)}%` : '';
+  sideLayout(mode);
   if (editor) editor.layout();
   if (!md.hidden) renderMdPreview(true);
   if (!wp.hidden) renderWebPreview(false);

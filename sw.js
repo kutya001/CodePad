@@ -1,31 +1,43 @@
 /* ============================================================
-   Service worker CodePad: установка как приложение (PWA) и работа без сети.
-   - Файлы самого CodePad (index.html, css/, js/, значки): сначала сеть,
-     без сети — сохранённая копия. Обновления видны сразу, кэш нужен только
-     для работы офлайн.
+   Service worker CodePad: установка как приложение (PWA), быстрый
+   запуск и работа без сети.
+   - Файлы самого CodePad (index.html, css/, js/, значки): из кэша своей
+     версии — запуск не ждёт сеть. Кэш ставится целиком: либо все файлы
+     новой версии, либо остаётся прежняя. На localhost — сначала сеть,
+     чтобы при разработке правки были видны сразу.
+   - Новая версия ждёт: страница предлагает обновиться (js/ui/pwa.js)
+     и присылает сообщение «skip».
    - Библиотеки с CDN jsDelivr (Monaco, marked и др.): адреса с версией
      не меняются — берутся из кэша, при первом обращении скачиваются.
    - Запросы к ИИ-сервисам, GitHub и всем остальным адресам не трогаются.
-   Версию держите равной APP_VERSION (npm run check сверяет).
+   Версию держите равной APP_VERSION (npm run check сверяет). SW_BUILD
+   при публикации заменяется на номер коммита (.github/workflows).
    ============================================================ */
 const SW_VERSION = '2.8';
-const SHELL_CACHE = 'codepad-shell-' + SW_VERSION;
+const SW_BUILD = '__BUILD__';
+const SHELL_CACHE = 'codepad-shell-' + SW_VERSION + '-' + SW_BUILD;
 const CDN_CACHE = 'codepad-cdn-v1';
 const CDN_HOST = 'cdn.jsdelivr.net';
+const SW_DEV = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(self.location.hostname);
 
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
     const cache = await caches.open(SHELL_CACHE);
-    const core = ['./', './index.html', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/icon.svg'];
-    await Promise.allSettled(core.map(u => cache.add(u)));
+    const fresh = u => new Request(u, { cache: 'no-cache' }); // мимо HTTP-кэша: файлы одной версии не смешиваются
+    const page = await fetch(fresh('./index.html'));
+    if (!page.ok) throw new Error('index.html: ' + page.status);
     // стили и скрипты — по списку из index.html, чтобы его не дублировать
-    try {
-      const html = await (await fetch('./index.html', { cache: 'no-cache' })).text();
-      const local = [...html.matchAll(/(?:href|src)="((?:css|js)\/[^"]+)"/g)].map(m => './' + m[1]);
-      await Promise.allSettled(local.map(u => cache.add(u)));
-    } catch (e) { /* без сети при установке — кэш наполнится при работе */ }
-    await self.skipWaiting();
+    const html = await page.clone().text();
+    const local = [...html.matchAll(/(?:href|src)="((?:css|js)\/[^"]+)"/g)].map(m => './' + m[1]);
+    await cache.addAll([...local, './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png', './icons/icon.svg'].map(fresh));
+    await cache.put('./index.html', page.clone());
+    await cache.put('./', page);
   })());
+});
+
+self.addEventListener('message', event => {
+  if (event.data === 'skip') self.skipWaiting();
+  else if (event.data === 'version' && event.ports[0]) event.ports[0].postMessage(SW_VERSION);
 });
 
 self.addEventListener('activate', event => {
@@ -41,11 +53,18 @@ self.addEventListener('fetch', event => {
   const url = new URL(req.url);
   if (url.origin === self.location.origin) {
     if (!url.pathname.startsWith(new URL(self.registration.scope).pathname)) return;
-    event.respondWith(networkFirst(req));
+    event.respondWith(SW_DEV ? networkFirst(req) : shellFirst(req));
   } else if (url.hostname === CDN_HOST) {
     event.respondWith(cacheFirst(req));
   }
 });
+
+async function shellFirst(req) {
+  const cache = await caches.open(SHELL_CACHE);
+  const hit = await cache.match(req, { ignoreSearch: req.mode === 'navigate' });
+  if (hit) return hit;
+  return networkFirst(req);
+}
 
 async function networkFirst(req) {
   const cache = await caches.open(SHELL_CACHE);

@@ -16,14 +16,14 @@
 .mb-ai.off { border-color: var(--border2); background: none; color: var(--muted); }
 
 /* ---------- Панель инструментов ---------- */
-#toolbar { height: 42px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 8px; background: var(--chrome); border-bottom: 1px solid var(--border); overflow: hidden; }
+#toolbar { height: 34px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 4px; background: var(--chrome); border-bottom: 1px solid var(--border); overflow: hidden; }
 #mainTools, #rightTools { flex: none; }
 #typeWrap { display: flex; align-items: center; flex: 0 1 auto; min-width: 0; }
 #typeTools { display: flex; align-items: center; flex: 0 1 auto; min-width: 0; overflow: hidden; }
 #typeTools .tb-hidden { display: none !important; }
 .tb-more { margin-left: 2px; }
 .tb-row { display: flex; align-items: center; gap: 2px; flex: none; }
-.tb-btn { height: 30px; min-width: 30px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 7px; border: 1px solid transparent; border-radius: var(--radius); background: none; color: var(--text2); cursor: pointer; white-space: nowrap; flex: none; }
+.tb-btn { height: 28px; min-width: 28px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 7px; border: 1px solid transparent; border-radius: var(--radius); background: none; color: var(--text2); cursor: pointer; white-space: nowrap; flex: none; }
 .tb-btn:hover { background: var(--hover); color: var(--text); }
 .tb-btn:active { background: var(--active); }
 .tb-btn.on { background: var(--accent-soft); color: var(--accent); border-color: color-mix(in srgb, var(--accent) 30%, transparent); }
@@ -38,6 +38,17 @@
 .tb-group .tb-split .ic { width: 12px; height: 12px; }
 .tb-group:hover .tb-btn { background: var(--hover); }
 .tb-sep { width: 1px; height: 20px; background: var(--border2); margin: 0 5px; flex: none; }
+.type-tools.compact { border: 0; background: none; padding: 0; }
+.type-tools.compact .type-chip { margin: 0; height: 20px; }
+.type-btn { gap: 3px; padding: 0 5px; }
+.has-toolbar #mbAi { display: none; }
+.menu-all { display: none; }
+#btnRec.on .ic { color: var(--err); animation: recBlink 1.1s infinite; }
+@keyframes recBlink { 50% { opacity: .3; } }
+.tab-new { flex: none; width: 30px; border: 0; background: none; color: var(--muted); display: grid; place-items: center; cursor: pointer; }
+.tab-new:hover { background: var(--hover); color: var(--text); }
+.tab-ro .ic { width: 12px; height: 12px; }
+.tab.pinned .tab-close { opacity: .8; color: var(--accent); }
 .type-tools { --tc: var(--c-txt); position: relative; padding: 3px 4px 3px 3px; border-radius: 8px; background: color-mix(in srgb, var(--tc) 7%, transparent); border: 1px solid color-mix(in srgb, var(--tc) 22%, transparent); }
 .type-chip { display: inline-flex; align-items: center; height: 24px; padding: 0 9px; margin-right: 4px; border-radius: 5px; font: 700 11.5px/1 var(--font-ui); letter-spacing: .03em; color: #fff; background: var(--tc); flex: none; }
 [data-theme="dark"] .type-chip { color: #0f1114; }
@@ -61,6 +72,21 @@
 #work { flex: 1 1 auto; display: flex; min-height: 0; position: relative; }
 #editorHost { flex: 1 1 0; min-width: 0; position: relative; }
 #work[data-view="preview"] #mdPreview, #work[data-view="preview"] #webPreview { flex: 1 1 auto; }
+#work.side-col { flex-direction: column; }
+#work.side-col > #splitEd { width: auto; height: 4px; cursor: row-resize; }
+#editorSide { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+.side-bar { display: flex; align-items: center; gap: 2px; height: 28px; padding: 0 6px; flex: none; background: var(--chrome); border-bottom: 1px solid var(--border); }
+.side-bar .icon-btn.on { color: var(--accent); background: var(--accent-soft); }
+.side-name { display: inline-flex; align-items: center; gap: 4px; min-width: 0; color: var(--text); }
+.side-name .ic { width: 12px; height: 12px; }
+.side-ed { flex: 1 1 auto; min-height: 0; }
+.splitter { touch-action: none; }
+/* закладки и цветные пометки */
+.bm-glyph { background: var(--accent); border-radius: 50%; width: 11px !important; height: 11px !important; margin: 4px 0 0 4px; cursor: pointer; }
+.bm-line { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.mark-1 { background: rgba(0,200,200,.38); } .mark-2 { background: rgba(255,150,50,.42); } .mark-3 { background: rgba(240,210,0,.45); } .mark-4 { background: rgba(180,95,255,.32); } .mark-5 { background: rgba(80,190,80,.38); }
+/* без отвлечений */
+.zen #menubar, .zen #toolbar, .zen #tabbar, .zen #statusbar, .zen #sidebar, .zen #rightPanel, .zen #splitLeft, .zen #splitRight, .zen #mobNav { display: none !important; }
 #work.diffing > :not(#diffView) { visibility: hidden; }
 
 /* ---------- Боковая панель (каркас) ---------- */
@@ -71,7 +97,7 @@
 .sb-pane { flex: 1 1 auto; display: flex; flex-direction: column; min-height: 0; }
 
 /* ---------- Вкладки ---------- */
-#tabbar { height: 36px; flex: none; display: flex; align-items: stretch; overflow-x: auto; overflow-y: hidden; background: var(--chrome); border-bottom: 1px solid var(--border); scrollbar-width: thin; }
+#tabbar { height: 30px; flex: none; display: flex; align-items: stretch; overflow-x: auto; overflow-y: hidden; background: var(--chrome); border-bottom: 1px solid var(--border); scrollbar-width: thin; }
 #tabbar::-webkit-scrollbar { height: 3px; }
 #tabbar.no-tabs { display: none; }
 .tab { --tc: var(--c-txt); position: relative; display: flex; align-items: center; gap: 7px; padding: 0 6px 0 11px; min-width: 0; max-width: 230px; border-right: 1px solid var(--border); color: var(--muted); cursor: pointer; white-space: nowrap; flex: none; user-select: none; }
@@ -164,6 +190,10 @@ button.sb-item:hover { background: var(--hover); color: var(--text); }
 .recent-row:hover .recent-del { opacity: 1; }
 
 /* ---------- Адаптивность ---------- */
+.wl-close { position: sticky; top: 10px; float: right; }
+@media (max-width: 1180px) { .menu-top { padding: 4px 7px; } }
+@media (max-width: 1000px) { .menu-one { display: none; } .menu-all { display: grid; place-items: center; width: 40px; } #menubar { height: 32px; } }
+@media (max-width: 860px) { .w3 { display: none !important; } }
 @media (max-width: 1280px) { #mainTools .tb-label { display: none; } .tb-label.opt, .seg-btn .tb-label { display: none; } }
 @media (max-width: 1100px) { .type-tools .tb-label:not(.tb-more .tb-label) { display: none; } }
 /* Узкий экран (телефон, установленное приложение): панели выезжают поверх редактора */

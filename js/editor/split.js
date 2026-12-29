@@ -1,0 +1,73 @@
+/* ============================================================
+   Второе окно редактора («Клонировать в другой вид»): тот же или
+   другой файл рядом, с общей моделью — правки видны сразу в обоих.
+   ============================================================ */
+const side = { ed: null, tab: null, sync: false, lock: 0 };
+
+function sideOpen(tab) {
+  const host = $('#editorSide');
+  tab = tab || state.active;
+  if (!tab) return;
+  if (!side.ed) {
+    host.innerHTML = '';
+    const bar = el('div', { class: 'side-bar' });
+    const box = el('div', { class: 'side-ed' });
+    host.append(bar, box);
+    side.ed = monaco.editor.create(box, Object.assign({ model: null, automaticLayout: true }, editorLook()));
+    side.ed.onDidScrollChange(e => sideSync(side.ed, editor, e));
+    editor.onDidScrollChange(e => sideSync(editor, side.ed, e));
+  }
+  side.tab = tab;
+  side.ed.setModel(tab.model);
+  sideRender();
+  applyViewLayout();
+  side.ed.focus();
+}
+/** Синхронная прокрутка двух окон */
+function sideSync(from, to, e) {
+  if (!side.sync || !side.tab || !to || !e.scrollTopChanged || Date.now() < side.lock) return;
+  side.lock = Date.now() + 40;
+  to.setScrollTop(from.getScrollTop());
+}
+function sideRender() {
+  const bar = $('#editorSide .side-bar');
+  if (!bar || !side.tab) return;
+  bar.innerHTML = '';
+  bar.append(
+    el('button', { class: 'link-btn side-name', type: 'button', title: 'Показать другой файл', onclick: e => showMenu(state.tabs.map(t => ({ label: t.name, checked: t === side.tab, badge: TYPES[t.type].badge, badgeColor: TYPES[t.type].color, run: () => sideOpen(t) })), { anchor: e.currentTarget, minWidth: 220 }) },
+      el('span', { text: side.tab.name + (isDirty(side.tab) ? ' •' : '') }), el('span', { html: icon('chevron-down') })),
+    el('span', { class: 'flex1' }),
+    el('button', { class: 'icon-btn' + (side.sync ? ' on' : ''), type: 'button', title: 'Прокручивать оба окна вместе', html: icon('link'), onclick: () => { side.sync = !side.sync; sideRender(); } }),
+    el('button', { class: 'icon-btn', type: 'button', title: 'Расположить: рядом / одно под другим', html: icon(settings.splitDir === 'row' ? 'rows' : 'columns'), onclick: () => runCmd('sideTurn') }),
+    el('button', { class: 'icon-btn', type: 'button', title: 'Поменять окна местами', html: icon('replace'), onclick: () => { const a = state.active, b = side.tab; if (a !== b) { activateTab(b); sideOpen(a); } } }),
+    el('button', { class: 'icon-btn', type: 'button', title: 'Закрыть второе окно', html: icon('x'), onclick: () => sideClose() }));
+}
+function sideClose() {
+  if (!side.tab) return;
+  side.tab = null;
+  if (side.ed) side.ed.setModel(null);
+  applyViewLayout();
+  if (editor.getModel()) editor.focus();
+}
+/** Вкладку закрыли — второе окно с ней тоже закрываем */
+function sideOnClose(tab) { if (side.tab === tab) sideClose(); }
+/** Раскладка: вызывается из applyViewLayout. Второе окно видно только рядом с обычным редактором */
+function sideLayout(mode) {
+  const on = !!side.tab && mode === 'editor' && !!state.active;
+  const work = $('#work'), host = $('#editorHost'), sp = $('#splitEd');
+  $('#editorSide').hidden = !on; sp.hidden = !on;
+  work.classList.toggle('side-col', on && settings.splitDir === 'col');
+  if (on) host.style.flex = `0 0 ${(settings.splitRatio * 100).toFixed(2)}%`;
+  if (on) sideRender();
+}
+function sideInit() {
+  const sp = $('#splitEd');
+  sp.addEventListener('pointerdown', e => {
+    e.preventDefault(); sp.setPointerCapture(e.pointerId); sp.classList.add('dragging');
+    const r = $('#work').getBoundingClientRect(), col = settings.splitDir === 'col';
+    const move = ev => { settings.splitRatio = clamp(col ? (ev.clientY - r.top) / r.height : (ev.clientX - r.left) / r.width, 0.15, 0.85); $('#editorHost').style.flex = `0 0 ${(settings.splitRatio * 100).toFixed(2)}%`; };
+    const up = () => { sp.classList.remove('dragging'); sp.removeEventListener('pointermove', move); sp.removeEventListener('pointerup', up); saveSettings(); };
+    sp.addEventListener('pointermove', move); sp.addEventListener('pointerup', up);
+  });
+  sp.addEventListener('dblclick', () => { settings.splitRatio = 0.5; saveSettings(); applyViewLayout(); });
+}

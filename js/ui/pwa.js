@@ -18,7 +18,7 @@ function pwaInit() {
   document.body.classList.toggle('standalone', pwa.installed);
   // работа без сети — только с http(s); у однофайловой версии с диска (file://) её нет
   if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
-    navigator.serviceWorker.register('sw.js').catch(e => console.warn('service worker:', e && e.message));
+    navigator.serviceWorker.register('sw.js').then(pwaWatchUpdate).catch(e => console.warn('service worker:', e && e.message));
   }
   window.addEventListener('beforeinstallprompt', e => {
     e.preventDefault();
@@ -43,12 +43,37 @@ function pwaInit() {
   pwaMobileLayout();
   // на телефоне касание редактора убирает выехавшие панели
   $('#center').addEventListener('pointerdown', () => {
+    if ($('#tourCard')) return; // в обучении панели закрывает сам урок
     let changed = false;
     if (pwaNarrow(640) && settings.sidebar) { settings.sidebar = false; changed = true; }
     if (pwaNarrow(900) && settings.rightPanel) { settings.rightPanel = false; changed = true; }
     if (changed) { saveSettings(); applyLayout(); }
   }, true);
   pwaRenderButton();
+}
+
+/** Новая версия скачана и ждёт: предлагаем перезагрузить. Если открыта уже она — включаем молча */
+function pwaWatchUpdate(reg) {
+  const ready = async w => {
+    const ver = await new Promise(r => { const ch = new MessageChannel(); ch.port1.onmessage = e => r(e.data); w.postMessage('version', [ch.port2]); setTimeout(() => r(null), 2000); });
+    if (ver === APP_VERSION) { w.postMessage('skip'); return; }
+    const card = el('div', { class: 'tour-offer', role: 'status' }, el('b', { text: 'Доступна новая версия CodePad' + (ver ? ' ' + ver : '') }), el('span', { text: 'Открытые файлы и черновики сохранятся.' }),
+      el('div', { class: 'tour-row' }, el('button', { class: 'btn btn-sm', type: 'button', text: 'Позже', onclick: () => card.remove() }),
+        el('button', { class: 'btn btn-sm btn-primary', type: 'button', text: 'Обновить', onclick: async () => {
+          for (const t of state.tabs) if (isDirty(t)) await saveDraft(t);
+          navigator.serviceWorker.addEventListener('controllerchange', () => location.reload(), { once: true });
+          w.postMessage('skip');
+        } })));
+    document.body.append(card);
+  };
+  if (reg.waiting && navigator.serviceWorker.controller) ready(reg.waiting);
+  reg.addEventListener('updatefound', () => {
+    const w = reg.installing;
+    if (w) w.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) ready(w); });
+  });
+  // приложение могут не закрывать неделями — проверяем обновление при возврате в окно
+  let at = Date.now();
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - at > 3600e3) { at = Date.now(); reg.update().catch(() => { }); } });
 }
 
 /** Узкий экран (телефон): панели проекта и структуры выезжают поверх редактора и при запуске скрыты */

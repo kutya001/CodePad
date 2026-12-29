@@ -8,7 +8,10 @@ function runCmd(id, ...args) {
   if (!c) return;
   if (c.needsTab && !state.active) { toast('Нет открытого файла', 'warn', 1500); return; }
   try {
-    const r = c.run(...args);
+    macroOnCmd(id);
+    macro.depth++; // то, что команда делает внутри, в макрос отдельно не пишется
+    let r;
+    try { r = c.run(...args); } finally { macro.depth--; }
     if (r && r.catch) r.catch(e => { console.error(e); toast(e.message || String(e), 'error', 5000); });
     return r;
   } catch (e) { console.error(e); toast(e.message || String(e), 'error', 5000); }

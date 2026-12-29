@@ -35,7 +35,7 @@ function fakeMonaco() {
     let v = String(value), ver = 1;
     const lines = () => v.split('\n');
     return universal('model', {
-      getValue: () => v, setValue: x => { v = String(x); ver++; }, getLanguageId: () => lang,
+      getValueLength: () => v.length, getValue: () => v, setValue: x => { v = String(x); ver++; }, getLanguageId: () => lang,
       getLineCount: () => lines().length, getLineContent: n => lines()[n - 1] || '', getLineMaxColumn: n => (lines()[n - 1] || '').length + 1,
       getFullModelRange: range, getValueInRange: () => '', getVersionId: () => ver, getAlternativeVersionId: () => ver,
       getEOL: () => '\n', isDisposed: () => false, getOffsetAt: () => 0, getPositionAt: () => ({ lineNumber: 1, column: 1 }),
@@ -104,6 +104,9 @@ test('Запуск: модули загружаются, init() строит и�
     const boot = w.document.querySelector('#boot');
     assert.ok(!boot || boot.classList.contains('hide'), 'заставка не убрана — init() не завершился: ' + (boot && boot.textContent.trim()));
     assert.ok(w.document.querySelectorAll('#menus > *').length >= 4, 'меню не построено');
+    // простой вид: сразу чистый лист, панели закрыты
+    assert.deepEqual([...w.eval('state').tabs.map(t => t.name)], ['Новый 1.txt']);
+    assert.ok(w.document.querySelector('#sidebar').hidden && w.document.querySelector('#rightPanel').hidden, 'панели при первом запуске должны быть скрыты');
     assert.ok(w.document.querySelectorAll('#mainTools button').length > 3, 'панель инструментов не построена');
   } finally { dom.window.close(); }
 });
@@ -118,7 +121,7 @@ test('Запуск: окна и новые файлы всех типов отк
     for (const t of [...w.eval('state').tabs]) { w.activateTab(t); await new Promise(r => setTimeout(r, 10)); }
     let opened = 0;
     // окна ждут ответа пользователя — не ждём их, только проверяем, что открылись
-    for (const id of ['settings', 'about', 'shortcuts', 'aiSettings', 'palette', 'projects', 'newProject', 'dbSchema', 'aiChat', 'ghPanel', 'installApp']) {
+    for (const id of ['settings', 'about', 'shortcuts', 'aiSettings', 'palette', 'projects', 'newProject', 'dbSchema', 'aiChat', 'ghPanel', 'installApp', 'tour', 'columnEdit', 'textStats', 'hashes', 'welcome']) {
       w.runCmd(id);
       await new Promise(r => setTimeout(r, 30));
       if (w.document.querySelector('.modal-back, .palette, .palette-back, #paneAi:not([hidden]), #paneGit:not([hidden])')) opened++;
@@ -126,6 +129,39 @@ test('Запуск: окна и новые файлы всех типов отк
       w.document.querySelectorAll('.modal-back').forEach(n => n.remove());
     }
     assert.ok(opened >= 6, 'открылось окон: ' + opened);
+    assert.deepEqual(errors, []);
+  } finally { dom.window.close(); }
+});
+
+test('Меню: все пункты и вложенные меню строятся, команды существуют', async () => {
+  const { w, errors, dom } = await boot();
+  try {
+    for (const type of ['newSql', 'newMd', 'newHtml', 'newVba']) {
+      w.runCmd(type);
+      const walk = (items, where, depth) => {
+        for (const it of items.filter(Boolean)) {
+          if (it.sep || it.header) continue;
+          assert.ok(it.label, 'пункт без подписи: ' + where);
+          assert.ok(it.run || it.sub, 'пункт без действия: ' + where + ' → ' + it.label);
+          if (it.sub && depth < 4) walk(it.sub(), where + ' → ' + it.label, depth + 1);
+        }
+      };
+      for (const [name, items] of Object.entries(w.eval('MENUS'))) { assert.ok(!items().includes(undefined), name); walk(items(), name, 0); }
+    }
+    assert.deepEqual(w.eval("Object.values(Object.assign({}, KEYMAP, NPP_KEYS)).filter(id => !CMD[id])").length, 0, 'клавиши без команд');
+    assert.deepEqual(errors, []);
+  } finally { dom.window.close(); }
+});
+
+test('Вкладки: закрытая возвращается с текстом, последняя заменяется чистым листом', async () => {
+  const { w, errors, dom } = await boot();
+  try {
+    const st = w.eval('state');
+    w.newUntitled('sql', 'select 1');
+    assert.equal(st.tabs.length, 1, 'пустой стартовый лист должен уступить место');
+    await w.closeTab(st.active, { force: true });
+    assert.deepEqual([...st.tabs.map(t => t.name)], ['Новый 1.txt']);
+    assert.equal(st.closed[st.closed.length - 1].text, 'select 1');
     assert.deepEqual(errors, []);
   } finally { dom.window.close(); }
 });
@@ -138,5 +174,8 @@ test('Однофайловая версия dist/CodePad.html запускает
     const boot = w.document.querySelector('#boot');
     assert.ok(!boot || boot.classList.contains('hide'), 'init() не завершился');
     assert.ok(w.document.querySelectorAll('#menus > *').length >= 4, 'меню не построено');
+    // простой вид: сразу чистый лист, панели закрыты
+    assert.deepEqual([...w.eval('state').tabs.map(t => t.name)], ['Новый 1.txt']);
+    assert.ok(w.document.querySelector('#sidebar').hidden && w.document.querySelector('#rightPanel').hidden, 'панели при первом запуске должны быть скрыты');
   } finally { dom.window.close(); }
 });

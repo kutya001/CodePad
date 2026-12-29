@@ -36,7 +36,7 @@ function createTab(o) {
     savedAlt: model.getAlternativeVersionId(), savedText: model.getValue(), savedLines: null, metaDirty: false,
     lastModified: o.lastModified || 0, rawBytes: o.rawBytes || null, untitled: !!o.untitled,
     viewState: null, viewMode: o.viewMode || defaultViewMode(type), analysis: null, decoIds: [], goDecoIds: [],
-    deleted: false, externalChange: null, _wasDirty: false,
+    deleted: false, externalChange: null, _wasDirty: false, pinned: !!o.pinned, readOnly: false, auto: !!o.auto, langFixed: !!o.langFixed,
   };
   model.onDidChangeContent(() => onTabContentChange(tab));
   state.tabs.push(tab);
@@ -142,9 +142,11 @@ async function openPlainFile(file) {
   activateTab(t);
 }
 function newUntitled(type, text) {
-  type = type || (state.active ? state.active.type : 'sql');
+  type = type || (state.active ? state.active.type : 'text');
   const ext = { sql: 'sql', md: 'md', json: 'json', vba: 'bas', html: 'html', css: 'css', js: 'js', text: 'txt' }[type] || 'txt';
-  const name = `Новый ${state.untitledN++}.${ext}`;
+  let n = 1;
+  while (state.tabs.some(t => t.untitled && !tabIsBlank(t) && stemOf(t.name) === 'Новый ' + n)) n++;
+  const name = `Новый ${n}.${ext}`;
   const d = fileDefaults(type);
   const init = text != null ? text : type === 'vba' ? 'Attribute VB_Name = "Module1"\nOption Explicit\n\n' : type === 'html' ? initialContentFor('page.html') : '';
   const t = createTab({ name, text: init, untitled: true, encoding: d.encoding, eol: d.eol });
@@ -154,6 +156,18 @@ function newUntitled(type, text) {
   return t;
 }
 
+/** Стартовый файл, в котором ещё ничего не набрали */
+function tabIsBlank(t) { return !!t && t.auto && t.untitled && !t.model.getValueLength(); }
+function tabDrop(t) {
+  const i = state.tabs.indexOf(t);
+  if (i < 0) return;
+  state.tabs.splice(i, 1);
+  sideOnClose(t);
+  setTimeout(() => t.model.dispose(), 0);
+}
+/** Файлов нет — открываем чистый лист, как Notepad++ */
+function openBlank() { const t = newUntitled('text', ''); t.auto = true; return t; }
+
 function activateTab(tab, { focus = true } = {}) {
   if (!tab || !editor) return;
   const prev = state.active;
@@ -162,8 +176,11 @@ function activateTab(tab, { focus = true } = {}) {
     if (settings.autosave === 'blur' && prev.handle && isDirty(prev)) saveTab(prev, { quiet: true });
   }
   state.active = tab;
+  // пустой стартовый файл не нужен, как только открыли другой
+  if (prev && prev !== tab && tabIsBlank(prev)) tabDrop(prev);
   closeDiff(true);
   if (editor.getModel() !== tab.model) editor.setModel(tab.model);
+  editor.updateOptions({ readOnly: !!tab.readOnly });
   if (tab.viewState) editor.restoreViewState(tab.viewState);
   else if (tab.restorePos) {
     const p = tab.restorePos; tab.restorePos = null;
@@ -176,16 +193,32 @@ function activateTab(tab, { focus = true } = {}) {
   updateDirtyDiff(tab);
   aiRenderContext();
   if (tab.externalChange) showNotice(tab, 'changed'); else if (tab.deleted) showNotice(tab, 'deleted'); else hideNotice();
-  if (focus && VIEW_WITH_EDITOR.has(tab.viewMode)) editor.focus();
+  // на телефоне не открываем клавиатуру сами
+  if (focus && VIEW_WITH_EDITOR.has(tab.viewMode) && !document.body.classList.contains('phone')) editor.focus();
   saveSessionSoon();
   checkExternal(tab);
   const at = $('#tabbar .tab.active'); if (at) at.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 }
 
+/** Новый файл без типа: по набранному или вставленному тексту сами понимаем, что это — SQL, VBA, JSON… */
+const tabDetectSoon = debounce(tab => {
+  if (!state.tabs.includes(tab) || !tab.untitled || tab.type !== 'text' || tab.langFixed) return;
+  const type = smartDetectType(tab.model.getValue().slice(0, 20000));
+  if (!type) return;
+  const ext = { sql: 'sql', md: 'md', json: 'json', vba: 'bas', html: 'html', css: 'css', js: 'js' }[type], name = tab.name;
+  if (/\.txt$/.test(name)) tab.name = stemOf(name) + '.' + ext;
+  tab.langFixed = true;
+  const mode = tab.viewMode;
+  setTabLanguage(tab, monacoLangFor('x.' + ext));
+  tab.viewMode = mode;
+  renderTabs(); updateTitle(); saveSessionSoon();
+  setStatusFlash(`Похоже на ${TYPES[type].label} — включена подсветка`, 'ok');
+}, 500);
 const draftTimers = new Map();
 function onTabContentChange(tab) {
   const dirty = isDirty(tab);
   if (tab._wasDirty !== dirty) { tab._wasDirty = dirty; renderTabs(); renderTreeMarks(); updateTitle(); }
+  if (tab.untitled && tab.type === 'text' && !tab.langFixed) tabDetectSoon(tab);
   if (tab === state.active) { analyzeSoon(); dirtyDiffSoon(); updateStatusSoon(); if (tab.type === 'md') mdPreviewSoon(); if (tab.viewMode === 'live') mdLiveOnChange(tab); else if (tab.viewMode === 'design') designOnChange(tab); aiContextSoon(); }
   webOnContentChange(tab);
   clearTimeout(draftTimers.get(tab.id));
@@ -396,7 +429,8 @@ async function saveAll() {
 /* ---------- Закрытие ---------- */
 async function closeTab(tab, { force = false } = {}) {
   if (!tab || !state.tabs.includes(tab)) return true;
-  if (!force && isDirty(tab)) {
+  if (tabIsBlank(tab) && state.tabs.length === 1) return true;
+  if (!force && isDirty(tab) && !(tab.untitled && !tab.model.getValueLength())) {
     if (state.active !== tab) activateTab(tab);
     const r = await choiceDialog('Несохранённые изменения', `Сохранить изменения в «${tab.name}» перед закрытием?`,
       [{ label: 'Отмена', value: null }, { spacer: true }, { label: 'Не сохранять', value: 'discard', danger: true }, { label: 'Сохранить', value: 'save', primary: true }]);
@@ -404,6 +438,11 @@ async function closeTab(tab, { force = false } = {}) {
     if (r === 'save' && !(await saveTab(tab))) return false;
   }
   const idx = state.tabs.indexOf(tab);
+  if (!tabIsBlank(tab)) {
+    state.closed.push(Object.assign({ name: tab.name, path: tab.path, projectId: tab.projectId, handle: tab.handle, lang: tab.lang, encoding: tab.encoding, eol: tab.eol, text: tab.untitled || !tab.handle ? tab.model.getValue() : null }, tabPlace(tab)));
+    if (state.closed.length > 20) state.closed.shift();
+  }
+  sideOnClose(tab);
   state.tabs.splice(idx, 1);
   clearTimeout(draftTimers.get(tab.id));
   IDB.del(draftKey(tab));
@@ -411,7 +450,7 @@ async function closeTab(tab, { force = false } = {}) {
     state.active = null;
     const next = state.tabs[idx] || state.tabs[idx - 1];
     if (next) activateTab(next);
-    else { editor.setModel(null); showWelcome(); renderToolbar(); updateStatus(); renderRightPanel(); applyViewLayout(); hideNotice(); updateTitle(); aiRenderContext(); }
+    else openBlank();
   }
   tab.model.dispose();
   renderTabs(); renderTreeMarks(); saveSessionSoon(); updateTitle();
@@ -420,20 +459,54 @@ async function closeTab(tab, { force = false } = {}) {
 async function closeTabs(list) { for (const t of list) if (!(await closeTab(t))) return false; return true; }
 
 /* ---------- Сессия ---------- */
+/** Место в файле и вид вкладки — чтобы вернуть всё как было */
+function tabPlace(t) {
+  const vs = t === state.active && editor.getModel() === t.model ? editor.saveViewState() : t.viewState;
+  const pos = vs && vs.cursorState && vs.cursorState[0] && vs.cursorState[0].position;
+  return { line: pos ? pos.lineNumber : 1, col: pos ? pos.column : 1, top: vs && vs.viewState ? vs.viewState.scrollTop : 0, viewMode: t.viewMode, pinned: !!t.pinned, bm: bmLines(t) };
+}
+function tabRestorePlace(tab, p) {
+  tab.viewMode = (VIEW_TYPES.has(tab.type) && (p.viewMode || p.mdMode)) || tab.viewMode;
+  tab.restorePos = p; tab.pinned = !!p.pinned;
+  if (p.bm && p.bm.length) bmSet(tab, p.bm);
+}
+/** Отдельные файлы с диска из прошлого сеанса. Браузер может снова спросить доступ — тогда нужна кнопка */
+async function restoreLoose() {
+  const list = (await IDB.get('looseFiles')) || [];
+  const open = async (items, ask) => {
+    const wait = [];
+    let target = null;
+    for (const x of items) {
+      if (!x.handle || !(await ensurePermission(x.handle, 'readwrite', ask).catch(() => false))) { wait.push(x); continue; }
+      const tab = await openFileHandle(x.handle, { activate: false });
+      if (!tab) continue;
+      tabRestorePlace(tab, x);
+      if (x.active || !target) target = tab;
+    }
+    if (target && (ask || !state.active || tabIsBlank(state.active))) activateTab(target); else renderTabs();
+    return wait;
+  };
+  const wait = await open(list, false);
+  if (!wait.length) return;
+  const n = $('#notice');
+  n.innerHTML = ''; n.className = 'notice notice-info'; n.hidden = false;
+  n.append(el('span', { class: 'notice-ic', html: icon('clock') }),
+    el('span', { class: 'notice-text', text: 'В прошлый раз были открыты: ' + wait.slice(0, 4).map(x => x.name).join(', ') + (wait.length > 4 ? ` и ещё ${wait.length - 4}` : '') }),
+    el('button', { class: 'btn btn-sm btn-primary', type: 'button', text: 'Открыть снова', onclick: () => { hideNotice(); open(wait, true); } }),
+    el('button', { class: 'btn btn-sm', type: 'button', text: 'Не нужно', onclick: () => { hideNotice(); saveSessionSoon(); } }));
+}
 function sessionData() {
   const tabs = [];
   for (const t of state.tabs) {
     if (t.untitled || !t.path || !state.project || t.projectId !== state.project.id) continue;
-    const vs = t === state.active && editor.getModel() === t.model ? editor.saveViewState() : t.viewState;
-    const pos = vs && vs.cursorState && vs.cursorState[0] && vs.cursorState[0].position;
-    tabs.push({ path: t.path, line: pos ? pos.lineNumber : 1, col: pos ? pos.column : 1, top: vs && vs.viewState ? vs.viewState.scrollTop : 0, viewMode: t.viewMode });
+    tabs.push(Object.assign({ path: t.path }, tabPlace(t)));
   }
   return { tabs, active: state.active && state.active.path, expanded: expandedPaths(), webPage: state.webPage };
 }
 const saveSessionSoon = debounce(async () => {
   if (state.project) await updateRecentSession(state.project.id, sessionData());
-  await IDB.set('untitled', state.tabs.filter(t => t.untitled).map(t => ({ id: t.id, name: t.name, encoding: t.encoding, eol: t.eol, viewMode: t.viewMode, lang: t.lang })));
-  LS.set('untitledN', state.untitledN);
+  await IDB.set('untitled', state.tabs.filter(t => t.untitled).map(t => ({ id: t.id, name: t.name, encoding: t.encoding, eol: t.eol, viewMode: t.viewMode, lang: t.lang, langFixed: t.langFixed, pinned: t.pinned })));
+  await IDB.set('looseFiles', state.tabs.filter(t => t.handle && !t.projectId && !t.handle.isVirtual).map(t => Object.assign({ handle: t.handle, name: t.name, active: t === state.active }, tabPlace(t))));
 }, 700);
 async function restoreSession(s) {
   for (const p of s.expanded || []) await expandPath(p);
@@ -444,20 +517,19 @@ async function restoreSession(s) {
     let h; try { h = await resolveFileHandle(t.path); } catch { continue; }
     const tab = await openFileHandle(h, { path: t.path, activate: false });
     if (!tab) continue;
-    tab.viewMode = (VIEW_TYPES.has(tab.type) && (t.viewMode || t.mdMode)) || tab.viewMode; tab.restorePos = t;
+    tabRestorePlace(tab, t);
     if (t.path === s.active) target = tab;
   }
   target = target || state.tabs[state.tabs.length - 1];
   if (target) activateTab(target);
 }
 async function restoreUntitled() {
-  state.untitledN = LS.get('untitledN', 1);
   const list = (await IDB.get('untitled')) || [];
   let last = null;
   for (const u of list) {
     const d = await IDB.get('draft:u:' + u.id);
     if (!d || !d.text) continue;
-    const t = createTab({ id: u.id, name: u.name, text: '', untitled: true, encoding: u.encoding, eol: u.eol, viewMode: u.viewMode || u.mdMode, lang: u.lang });
+    const t = createTab({ id: u.id, name: u.name, text: '', untitled: true, encoding: u.encoding, eol: u.eol, viewMode: u.viewMode || u.mdMode, lang: u.lang, langFixed: u.langFixed, pinned: u.pinned });
     t.model.pushEditOperations([], [{ range: t.model.getFullModelRange(), text: d.text }], () => null);
     t._wasDirty = true;
     last = t;
