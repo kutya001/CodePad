@@ -32,7 +32,6 @@ function createEditor() {
     suggestSelection: 'recentlyUsedByPrefix', wordBasedSuggestions: 'allDocuments', acceptSuggestionOnCommitCharacter: false,
   }, editorLook()));
   registerProviders();
-  registerEditorActions();
   setupEditorEvents();
   typingInit(); marksInit(); macroInit(); sideInit();
   if (settings.emmet) setupEmmet();
@@ -198,15 +197,6 @@ function sqlNameList(a) {
   }
   if (state.sqlNames) for (const [name, kind] of state.sqlNames) if (!map.has(name.toLowerCase())) map.set(name.toLowerCase(), { name, kind, src: 'в проекте' });
   return [...map.values()].slice(0, 3000);
-}
-
-/* ---------- Действия в контекстном меню и палитре команд ---------- */
-function registerEditorActions() {
-  const add = (id, label, run) => editor.addAction({ id: 'cp.' + id, label, run: () => run() });
-  // остальные команды CodePad — в палитре F1
-  const skip = new Set(['undo', 'redo', 'find', 'replace', 'gotoLine', 'gotoSymbol', 'comment', 'dupLine', 'delLine', 'moveUp', 'moveDown', 'selectAllOcc', 'upper', 'lower', 'trimTrailing', 'toSpaces', 'toTabs', 'foldAll', 'unfoldAll', 'palette', 'cut', 'copy', 'paste', 'selectAll', 'findNext', 'findPrev', 'suggest', 'paramHints', 'newInProject']);
-  for (const id of Object.keys(CMD)) if (!skip.has(id)) add(id, 'CodePad: ' + CMD[id].label, () => runCmd(id));
-  // Monaco: F7 — следующее отличие в окне сравнения
 }
 
 /* ---------- События редактора ---------- */

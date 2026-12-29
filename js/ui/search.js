@@ -196,63 +196,92 @@ function highlightPositions(text, pos) {
   flush();
   return frag;
 }
-async function quickOpen() {
-  if ($('.palette-back')) return;
+/** Окно выбора со строкой поиска: find(запрос) → элементы, row(элемент) → содержимое строки, choose(элемент).
+    Возвращает функцию перерисовки (данные подгрузились) */
+function paletteOpen({ placeholder, hint, empty, find, row, choose }) {
+  if ($('.palette-back')) return null;
   const back = el('div', { class: 'palette-back' });
-  const input = el('input', { class: 'palette-input', placeholder: state.project ? 'Начните вводить имя файла…' : 'Имя открытого файла…', spellcheck: 'false' });
+  const input = el('input', { class: 'palette-input', placeholder, spellcheck: 'false', 'aria-label': placeholder });
   const list = el('div', { class: 'palette-list' });
-  const hint = el('div', { class: 'palette-hint', text: '↑↓ — выбор · Enter — открыть · Esc — закрыть' });
-  const box = el('div', { class: 'palette' }, input, list, hint);
-  back.append(box);
+  back.append(el('div', { class: 'palette' }, input, list, el('div', { class: 'palette-hint', text: hint })));
   $('#overlays').append(back);
+  const was = document.activeElement;
   let items = [], sel = 0;
-  const close = () => { back.remove(); if (editor && editor.getModel()) editor.focus(); };
-  back.addEventListener('mousedown', e => { if (e.target === back) close(); });
-  const openTabs = state.tabs.map(t => ({ name: t.name, path: t.path || t.name, tab: t }));
-  let index = [];
+  const close = () => {
+    back.remove();
+    if (state.active && VIEW_WITH_EDITOR.has(state.active.viewMode)) editor.focus();
+    else if (was && was.isConnected && was.focus) was.focus();
+  };
+  const pick = () => { const it = items[sel]; if (it) { close(); choose(it); } };
+  const mark = () => { [...list.children].forEach((r, i) => r.classList.toggle('sel', i === sel)); const r = list.children[sel]; if (r && r.scrollIntoView) r.scrollIntoView({ block: 'nearest' }); };
   const render = () => {
-    const q = input.value.trim().toLowerCase();
-    const seen = new Set();
-    const pool = [...openTabs, ...index.map(f => ({ name: f.name, path: f.path, file: f }))];
-    const scored = [];
-    for (const it of pool) {
-      const key = (it.tab && it.tab.projectId == null ? 'tab:' + it.tab.id : it.path);
-      if (seen.has(key)) continue; seen.add(key);
-      if (!q) { scored.push({ it, score: it.tab ? 1000 : 0, npos: [] }); continue; }
-      const mn = fuzzyMatch(q, it.name), mp = mn ? null : fuzzyMatch(q, it.path);
-      if (!mn && !mp) continue;
-      scored.push({ it, score: (mn ? mn.score * 2 + 50 : mp.score) + (it.tab ? 20 : 0) - it.path.length * 0.02, npos: mn ? mn.pos : [] });
-    }
-    scored.sort((a, b) => b.score - a.score);
-    items = scored.slice(0, 80);
-    sel = Math.min(sel, Math.max(0, items.length - 1));
+    if (!back.isConnected) return;
+    items = find(input.value.trim().toLowerCase());
+    sel = clamp(sel, 0, Math.max(0, items.length - 1));
     list.innerHTML = '';
-    if (!items.length) list.append(el('div', { class: 'palette-empty', text: state.project ? 'Ничего не найдено' : 'Откройте проект, чтобы искать по всем файлам' }));
-    items.forEach((s, i) => {
-      const row = el('div', { class: 'palette-row' + (i === sel ? ' sel' : '') },
-        el('span', { class: 'badge', text: badgeFor(s.it.name), style: { '--bc': `var(${colorVarFor(s.it.name)})` } }),
-        el('span', { class: 'palette-name' }, highlightPositions(s.it.name, s.npos)),
-        el('span', { class: 'palette-path', text: dirOf(s.it.path) }),
-        s.it.tab ? el('span', { class: 'palette-tag', text: isDirty(s.it.tab) ? 'открыт ●' : 'открыт' }) : null);
-      row.addEventListener('mousedown', e => { e.preventDefault(); sel = i; choose(); });
-      list.append(row);
-    });
-    const r = list.children[sel]; if (r && r.scrollIntoView) r.scrollIntoView({ block: 'nearest' });
+    if (!items.length) list.append(el('div', { class: 'palette-empty', text: typeof empty === 'function' ? empty() : empty }));
+    items.forEach((it, i) => list.append(el('div', { class: 'palette-row', onclick: () => { sel = i; pick(); } }, ...row(it))));
+    mark();
   };
-  const choose = async () => {
-    const s = items[sel]; if (!s) return;
-    close();
-    if (s.it.tab) activateTab(s.it.tab);
-    else await openFileHandle(s.it.file.handle, { path: s.it.file.path });
-  };
+  back.addEventListener('mousedown', e => { if (e.target === back) { e.preventDefault(); close(); } else if (e.target !== input) e.preventDefault(); });
   input.addEventListener('input', () => { sel = 0; render(); });
   input.addEventListener('keydown', e => {
-    if (e.key === 'ArrowDown') { e.preventDefault(); sel = Math.min(items.length - 1, sel + 1); render(); }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); sel = Math.max(0, sel - 1); render(); }
-    else if (e.key === 'Enter') { e.preventDefault(); choose(); }
-    else if (e.key === 'Escape') { e.preventDefault(); close(); }
+    const step = { ArrowDown: 1, ArrowUp: -1, PageDown: 10, PageUp: -10 }[e.key];
+    if (step) { e.preventDefault(); sel = clamp(sel + step, 0, Math.max(0, items.length - 1)); mark(); }
+    else if (e.key === 'Enter') { e.preventDefault(); pick(); }
+    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
   });
   render();
   input.focus();
-  if (state.project) { list.prepend(el('div', { class: 'palette-empty', text: 'Индексирую файлы проекта…' })); index = await getFileIndex(); if (back.isConnected) render(); }
+  return render;
+}
+async function quickOpen() {
+  const openTabs = state.tabs.map(t => ({ name: t.name, path: t.path || t.name, tab: t }));
+  let index = [], loading = !!state.project;
+  const render = paletteOpen({
+    placeholder: state.project ? 'Начните вводить имя файла…' : 'Имя открытого файла…',
+    hint: '↑↓ — выбор · Enter — открыть · Esc — закрыть',
+    empty: () => loading ? 'Индексирую файлы проекта…' : state.project ? 'Ничего не найдено' : 'Откройте проект, чтобы искать по всем файлам',
+    find: q => {
+      const seen = new Set(), scored = [];
+      for (const it of [...openTabs, ...index.map(f => ({ name: f.name, path: f.path, file: f }))]) {
+        const key = (it.tab && it.tab.projectId == null ? 'tab:' + it.tab.id : it.path);
+        if (seen.has(key)) continue; seen.add(key);
+        if (!q) { scored.push({ it, score: it.tab ? 1000 : 0, npos: [] }); continue; }
+        const mn = fuzzyMatch(q, it.name), mp = mn ? null : fuzzyMatch(q, it.path);
+        if (!mn && !mp) continue;
+        scored.push({ it, score: (mn ? mn.score * 2 + 50 : mp.score) + (it.tab ? 20 : 0) - it.path.length * 0.02, npos: mn ? mn.pos : [] });
+      }
+      return scored.sort((a, b) => b.score - a.score).slice(0, 80);
+    },
+    row: s => [
+      el('span', { class: 'badge', text: badgeFor(s.it.name), style: { '--bc': `var(${colorVarFor(s.it.name)})` } }),
+      el('span', { class: 'palette-name' }, highlightPositions(s.it.name, s.npos)),
+      el('span', { class: 'palette-path', text: dirOf(s.it.path) }),
+      s.it.tab ? el('span', { class: 'palette-tag', text: isDirty(s.it.tab) ? 'открыт ●' : 'открыт' }) : null],
+    choose: s => s.it.tab ? activateTab(s.it.tab) : openFileHandle(s.it.file.handle, { path: s.it.file.path }),
+  });
+  if (render && loading) { index = await getFileIndex(); loading = false; render(); }
+}
+/** Палитра команд: все действия CodePad. Работает в любом виде, даже когда редактор скрыт */
+function commandPalette() {
+  const recent = LS.get('cmdRecent', []);
+  const all = Object.values(CMD).filter(c => c.id !== 'palette' && c.label && (state.active || !c.needsTab));
+  paletteOpen({
+    placeholder: 'Что сделать? Например: сортировать, экспорт, тема',
+    hint: '↑↓ — выбор · Enter — выполнить · Esc — закрыть',
+    empty: 'Такой команды нет',
+    find: q => {
+      if (!q) return [...recent.map(id => all.find(c => c.id === id)).filter(Boolean), ...all.filter(c => !recent.includes(c.id))].map(c => ({ c, pos: [] }));
+      const out = [];
+      for (const c of all) {
+        const l = c.label.toLowerCase(), at = l.indexOf(q), m = at < 0 && q.length > 2 ? fuzzyMatch(q, c.label) : null;
+        if (at >= 0) out.push({ c, score: 1000 - at - l.length * 0.1 + (at === 0 || l[at - 1] === ' ' ? 200 : 0), pos: [...q].map((_, i) => at + i) });
+        else if (m && m.score > q.length * 3) out.push({ c, score: m.score, pos: m.pos });
+      }
+      return out.sort((a, b) => b.score - a.score);
+    },
+    row: x => [el('span', { class: 'palette-name' }, highlightPositions(x.c.label, x.pos)), el('span', { class: 'flex1' }), el('span', { class: 'palette-tag', text: keyLabel(x.c.id) })],
+    choose: x => { LS.set('cmdRecent', [x.c.id, ...recent.filter(id => id !== x.c.id)].slice(0, 6)); runCmd(x.c.id); },
+  });
 }

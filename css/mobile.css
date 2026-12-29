@@ -69,6 +69,8 @@ body.phone { height: var(--vvh, 100dvh); overscroll-behavior: none; }
 .phone .modal-foot .btn { flex: 1 1 auto; }
 .phone .modal-foot .flex1 { display: none; }
 .phone .palette-back { padding-top: 8px; }
+.phone .palette-hint, .phone .palette-tag { display: none; }
+.phone .palette-row { padding: 11px 10px; white-space: normal; }
 .phone .set-checks { grid-template-columns: 1fr; }
 .phone .wl { padding: 20px 16px; }
 .phone .wl-grid.files { grid-template-columns: repeat(3, 1fr); }

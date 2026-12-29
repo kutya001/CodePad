@@ -164,7 +164,7 @@ cmd('gotoLine', 'Перейти к строке…', trig('editor.action.gotoLin
 cmd('gotoSymbol', 'Перейти к процедуре / объекту…', trig('editor.action.quickOutline'), { needsTab: true });
 cmd('quickOpen', 'Перейти к файлу…', () => quickOpen());
 cmd('selectAllOcc', 'Выделить все вхождения', trig('editor.action.selectHighlights'), { needsTab: true });
-cmd('palette', 'Палитра команд', () => { if (!state.active) { quickOpen(); return; } editor.focus(); editor.trigger('codepad', 'editor.action.quickCommand', null); });
+cmd('palette', 'Палитра команд', () => commandPalette());
 cmd('toggleSidebar', 'Панель проекта', () => { settings.sidebar = !settings.sidebar; saveSettings(); applyLayout(); });
 cmd('toggleRight', 'Панель структуры', () => { if (settings.rightPanel && settings.rightTab !== 'outline') { showRightTab('outline'); return; } settings.rightPanel = !settings.rightPanel; saveSettings(); applyLayout(); if (settings.rightPanel) showRightTab('outline'); });
 cmd('wordWrap', 'Перенос строк', () => { settings.wordWrap = !settings.wordWrap; saveSettings(); applyEditorOptions(); renderToolbarState(); });
