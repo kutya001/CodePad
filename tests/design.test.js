@@ -170,3 +170,40 @@ test('Конструктор: копия получает новые id, пус�
   assert.ok(cp.dzIsBlank('')); assert.ok(cp.dzIsBlank('<!DOCTYPE html>\n<html><head><title>Длинный заголовок страницы для проверки</title></head><body>\n</body></html>'));
   assert.ok(!cp.dzIsBlank(PAGES['index.html']));
 });
+
+test('Конструктор: библиотека и готовые страницы целы', () => {
+  const blocks = [...cp.DZ_ELEMENTS.flatMap(g => g[1]), ...cp.DZ_SECTIONS];
+  assert.ok(cp.DZ_SECTIONS.length >= 40 && cp.DZ_PAGES.length >= 12, 'мало готовых секций или страниц');
+  assert.equal(new Set(blocks.map(b => b.id)).size, blocks.length, 'повторяется id блока');
+  for (const b of blocks) if (b.icon) assert.ok(cp.ICONS[b.icon], `нет значка ${b.icon}`);
+  const check = (html, css, where) => {
+    const doc = cp.dzParse(html); cp.dzVerify(doc, dom(cp.dzAnnotate(doc)));
+    assert.equal(doc.els.filter(n => n.unsure).length, 0, where + ': разметка расходится с браузером');
+    const ids = doc.els.map(n => cp.dzAttr(n, 'id')).filter(Boolean);
+    assert.equal(new Set(ids).size, ids.length, where + ': повторяются id');
+    assert.ok(!/\{\{|undefined/.test(html), where + ': не подставлен значок или данные');
+    for (const n of doc.els) for (const c of cp.dzClasses(n)) if (c.startsWith('ui-')) assert.ok(css.includes('.' + c), `${where}: класс ${c} без стилей`);
+  };
+  for (const b of blocks) {
+    // вставка в пустой файл даёт полную страницу, повторная — не дублирует стили
+    const one = edit('', tx => cp.dzInsertBlock(tx, null, 'into', b.html)).text;
+    check(one, one, b.id);
+    const two = edit(one, tx => cp.dzInsertBlock(tx, null, 'into', b.html)).text;
+    check(two, two, b.id + ' дважды');
+    assert.equal(two.split('<style').length, 2); assert.equal((two.match(/ui:core/g) || []).length, 1, b.id);
+  }
+  for (const p of cp.DZ_PAGES) { const h = cp.dzPageHtml(p.id); check(h, h, p.id); assert.ok(!/https?:\/\/(?!www\.w3\.org)/.test(h), p.id + ': внешняя ссылка'); }
+});
+
+test('Конструктор: темы читаемы, чужая страница получает стили блока и свои переменные', () => {
+  for (const t of cp.DZ_THEMES) for (const dark of [false, true]) {
+    const v = cp.dzThemeVars(t, dark);
+    assert.ok(cp.dzContrast(v['--text'], v['--bg']) >= 7, t.id + ' текст');
+    assert.ok(cp.dzContrast(v['--muted'], v['--surface']) >= 4.5, t.id + (dark ? ' тёмная' : '') + ' приглушённый');
+    assert.ok(cp.dzContrast(v['--on-accent'], v['--accent']) >= 4.5, t.id + ' кнопка');
+    assert.ok(cp.dzContrast(v['--link'], v['--surface']) >= 4.5, t.id + ' ссылка');
+  }
+  const src = '<html><head><style>\n:root { --primary: #c00; }\nbody { margin: 0 }\n</style></head><body>\n<div id="a">1</div>\n</body></html>';
+  const out = edit(src, tx => cp.dzInsertBlock(tx, find(tx.doc, 'div'), 'after', cp.dzSection('kpi').html)).text;
+  assert.ok(out.includes('--accent: var(--primary)') && !out.includes('ui:page') && out.includes('<div id="a">1</div>\n<div class="ui-kpis">'));
+});

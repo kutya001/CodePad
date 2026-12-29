@@ -783,7 +783,7 @@ function dzPretty(html, unit = '  ') {
       const hasText = node.children.some(k => k.type === 'text' && doc.text.slice(k.start, k.end).trim());
       if (DZ_INLINE.has(c.tag) && hasText && onlyInline(c)) { line += s; continue; }
       flush();
-      if (onlyInline(c) && s.length < 150 || !c.children.length) { out.push(ind + s.replace(/(<[^>]+>) /, '$1').replace(/ (<\/[\w-]+>)$/, '$1')); continue; }
+      if (onlyInline(c) && s.length < 150 || !c.children.length) { out.push(ind + s.replace(/^(<[^>]+>) /, '$1').replace(/ (<\/[\w-]+>)$/, '$1')); continue; }
       out.push(ind + doc.text.slice(c.start, c.openEnd).replace(/\s+/g, ' '));
       walk(c, d + 1);
       out.push(ind + `</${c.tag}>`);
