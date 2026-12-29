@@ -62,7 +62,7 @@ function openSettings() {
       closeMenus(); $$('.modal-back').forEach(m => m.remove()); openSettings();
     } })),
   );
-  openModal({ title: 'Настройки', width: 640, body: box, autofocus: false, buttons: [{ label: 'Готово', primary: true, value: null }] });
+  openModal({ title: 'Настройки', width: 720, body: box, autofocus: false, buttons: [{ label: 'Готово', primary: true, value: null }] });
 }
 
 /* ---------- Горячие клавиши ---------- */

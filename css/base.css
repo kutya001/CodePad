@@ -106,7 +106,7 @@ select.cp-input { padding-right: 4px; cursor: pointer; }
 .form .cp-input { margin-bottom: 10px; }
 .settings h4 { margin: 18px 0 8px; font-size: 11.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
 .settings h4:first-child { margin-top: 4px; }
-.set-row { display: grid; grid-template-columns: 1fr 250px; align-items: center; gap: 12px; padding: 5px 0; }
+.set-row { display: grid; grid-template-columns: 1fr 340px; align-items: center; gap: 12px; padding: 5px 0; }
 .set-label { color: var(--text2); }
 .set-label .field-hint { margin-top: 2px; }
 .set-checks { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 16px; padding: 6px 0; }

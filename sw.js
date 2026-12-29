@@ -42,7 +42,8 @@ self.addEventListener('message', event => {
 
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {
-    for (const k of await caches.keys()) if (k.startsWith('codepad-shell-') && k !== SHELL_CACHE) await caches.delete(k);
+    const old = (await caches.keys()).filter(k => k.startsWith('codepad-shell-') && k !== SHELL_CACHE);
+    for (const k of old) await caches.delete(k);
     await self.clients.claim();
   })());
 });
