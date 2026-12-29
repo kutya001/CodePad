@@ -33,7 +33,8 @@ function replaceAllText(text, label = 'codepad') {
 }
 function transformSelOrAll(fn, label) {
   const model = editor.getModel(); if (!model) return;
-  const sel = editor.getSelection();
+  if (mdLiveApply(t => fn(t, true), { whole: true })) return;
+  const sel = mdLiveOn() ? null : editor.getSelection(); // в «Живом» режиме выделение Monaco устарело
   if (sel && !sel.isEmpty()) {
     const r = fn(model.getValueInRange(sel), true);
     if (r == null) return;

@@ -8,8 +8,9 @@
 /* ---------- Преобразования выделения (или всего файла) ---------- */
 /** Каждое выделение — отдельно; если ничего не выделено — весь файл (или слово под курсором) */
 function textApply(fn, { word = false, name = 'text' } = {}) {
-  const m = editor.getModel(), sels = editor.getSelections().filter(s => !s.isEmpty());
   try {
+    if (mdLiveApply(fn, { word })) return;
+    const m = editor.getModel(), sels = mdLiveOn() ? [] : editor.getSelections().filter(s => !s.isEmpty());
     if (sels.length) {
       const edits = sels.map(s => ({ range: s, text: fn(m.getValueInRange(s)), forceMoveMarkers: false })).filter(x => x.text != null);
       if (!edits.length) return;
@@ -30,8 +31,9 @@ function textApply(fn, { word = false, name = 'text' } = {}) {
 }
 /** Операция над строками: выделение расширяется до целых строк */
 function textApplyLines(op) {
+  if (mdLiveApply(t => typeof op === 'string' ? textLineOp(t, op) : op(t), { lines: true })) return;
   const m = editor.getModel(), s = editor.getSelection();
-  if (s.isEmpty()) { const r = typeof op === 'string' ? textLineOp(m.getValue(), op) : op(m.getValue()); if (!replaceAllText(r, 'lines')) toast('Изменений нет', 'info', 1200); return; }
+  if (mdLiveOn() || s.isEmpty()) { const r = typeof op === 'string' ? textLineOp(m.getValue(), op) : op(m.getValue()); if (!replaceAllText(r, 'lines')) toast('Изменений нет', 'info', 1200); return; }
   const end = s.endColumn === 1 && s.endLineNumber > s.startLineNumber ? s.endLineNumber - 1 : s.endLineNumber;
   const range = new monaco.Range(s.startLineNumber, 1, end, m.getLineMaxColumn(end));
   const src = m.getValueInRange(range), out = typeof op === 'string' ? textLineOp(src, op) : op(src);
@@ -69,10 +71,15 @@ for (const [id, label, fn] of [
   ['hexEnc', 'Текст → HEX', s => textToHex(s)], ['hexDec', 'HEX → текст', s => textFromHex(s)],
 ]) cmd(id, label, () => textApply(fn, { name: 'encode' }), { needsTab: true });
 
+/** Выделенный текст или весь файл — для команд, которые только считают */
+function textPicked() {
+  const m = editor.getModel(), s = editor.getSelection();
+  const pick = mdLiveOn() ? mdLivePicked() : s && !s.isEmpty() ? m.getValueInRange(s) : '';
+  return { part: !!pick, text: pick || m.getValue() };
+}
 /* ---------- Контрольные суммы ---------- */
 async function textHashDialog() {
-  const m = editor.getModel(), s = editor.getSelection(), t = state.active;
-  const part = s && !s.isEmpty(), text = part ? m.getValueInRange(s) : m.getValue();
+  const { part, text } = textPicked(), t = state.active;
   const box = el('div', { class: 'hash-list' });
   const add = (name, val) => box.append(el('div', { class: 'hash-row' }, el('b', { text: name }), el('code', { text: val }),
     el('button', { class: 'icon-btn', type: 'button', title: 'Копировать', html: icon('copy'), onclick: () => copyText(val).then(() => toast(name + ' скопирован', 'ok', 1200)) })));
@@ -87,7 +94,7 @@ cmd('hashes', 'Контрольные суммы: MD5, SHA…', () => textHashDi
 
 /* ---------- Статистика ---------- */
 cmd('textStats', 'Сводка по тексту…', () => {
-  const m = editor.getModel(), s = editor.getSelection(), part = s && !s.isEmpty(), text = part ? m.getValueInRange(s) : m.getValue();
+  const { part, text } = textPicked();
   const words = (text.match(/[\p{L}\p{N}_]+/gu) || []).length, st = textNumStats(text);
   const rows = [['Символов', text.length], ['Без пробелов', text.replace(/\s/g, '').length], ['Слов', words], ['Строк', text ? text.split(/\r\n|\r|\n/).length : 0], ['Размер в файле', fmtSize(encodeText(text, state.active.encoding).bytes.length)]];
   if (st) rows.push(['Чисел', st.count], ['Сумма', st.sum], ['Среднее', st.avg], ['Наименьшее', st.min], ['Наибольшее', st.max]);
@@ -138,7 +145,7 @@ cmd('columnEdit', 'Редактор столбцов…', async () => {
 
 /* ---------- Вставка, копирование, буфер ---------- */
 const textStamp = (o) => { const d = new Date(), p = n => String(n).padStart(2, '0'); const date = `${p(d.getDate())}.${p(d.getMonth() + 1)}.${d.getFullYear()}`, iso = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`, time = `${p(d.getHours())}:${p(d.getMinutes())}`; return { date, iso, time, full: date + ' ' + time, isoFull: iso + ' ' + time + ':' + p(d.getSeconds()) }[o]; };
-const textInsert = s => { editor.focus(); editor.trigger('codepad', 'type', { text: s }); };
+const textInsert = s => { if (mdLiveOn()) { mdLiveInsertText(s); return; } editor.focus(); editor.trigger('codepad', 'type', { text: s }); };
 function textDateMenu() { return ['full', 'date', 'iso', 'isoFull', 'time'].map(k => ({ label: textStamp(k), run: () => textInsert(textStamp(k)) })); }
 cmd('insertDate', 'Вставить дату и время', () => textInsert(textStamp('full')), { needsTab: true });
 cmd('copyName', 'Копировать имя файла', () => copyText(state.active.name).then(() => toast('Имя файла скопировано', 'ok', 1200)), { needsTab: true });
@@ -147,8 +154,9 @@ cmd('selectAll', 'Выделить всё', trig('editor.action.selectAll'), { n
 cmd('cut', 'Вырезать', trig('editor.action.clipboardCutAction'), { needsTab: true });
 cmd('copy', 'Копировать', trig('editor.action.clipboardCopyAction'), { needsTab: true });
 cmd('paste', 'Вставить', async () => {
-  editor.focus();
-  try { const s = await navigator.clipboard.readText(); if (s) { editor.pushUndoStop(); editor.executeEdits('paste', editor.getSelections().map(r => ({ range: r, text: s, forceMoveMarkers: true }))); editor.pushUndoStop(); } }
+  const live = mdLiveOn();
+  if (!live) editor.focus();
+  try { const s = await navigator.clipboard.readText(); if (s && live) { if (mdLiveOn()) mdLivePaste(s); } else if (s) { editor.pushUndoStop(); editor.executeEdits('paste', editor.getSelections().map(r => ({ range: r, text: s, forceMoveMarkers: true }))); editor.pushUndoStop(); } }
   catch { toast('Браузер не дал доступ к буферу — вставьте через ' + kbd('Ctrl+V'), 'info', 2500); }
 }, { needsTab: true });
 cmd('bracketGo', 'К парной скобке', trig('editor.action.jumpToBracket'), { needsTab: true });
@@ -164,7 +172,7 @@ cmd('unfoldHere', 'Развернуть блок', trig('editor.unfold'), { need
 for (let n = 1; n <= 5; n++) cmd('foldLevel' + n, 'Свернуть уровень ' + n, trig('editor.foldLevel' + n), { needsTab: true });
 cmd('indentMore', 'Увеличить отступ', trig('editor.action.indentLines'), { needsTab: true });
 cmd('indentLess', 'Уменьшить отступ', trig('editor.action.outdentLines'), { needsTab: true });
-cmd('readOnly', 'Только чтение', () => { const t = state.active; t.readOnly = !t.readOnly; editor.updateOptions({ readOnly: t.readOnly }); setStatusFlash(t.readOnly ? 'Файл только для чтения' : 'Правка включена', 'info'); renderTabs(); }, { needsTab: true });
+cmd('readOnly', 'Только чтение', () => { const t = state.active; t.readOnly = !t.readOnly; editor.updateOptions({ readOnly: t.readOnly }); if (mdLiveOn()) mdLiveReadOnly(); setStatusFlash(t.readOnly ? 'Файл только для чтения' : 'Правка включена', 'info'); renderTabs(); }, { needsTab: true });
 cmd('reload', 'Перечитать с диска', async () => {
   const t = state.active;
   if (!t.handle) { toast('Файл ещё не сохранён на диск', 'info', 1800); return; }

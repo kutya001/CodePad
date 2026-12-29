@@ -34,7 +34,7 @@ function mdLiveInit() {
   document.addEventListener('copy', mlOnCopy);
   document.addEventListener('cut', mlOnCopy);
   document.addEventListener('selectionchange', mlOnSel);
-  addEventListener('mousedown', e => { ml.drag = !!(ml.act && e.target === ml.act.ta); if (ml.pop && !ml.pop.box.contains(e.target)) mlPopClose(); if (ml.chip && !ml.chip.contains(e.target)) mlChipHide(); }, true);
+  addEventListener('mousedown', e => { ml.drag = !!(ml.act && e.target === ml.act.ta); if (e.target.closest && e.target.closest('#work, #tabbar, #sidebar')) ml.sel = null; if (ml.pop && !ml.pop.box.contains(e.target)) mlPopClose(); if (ml.chip && !ml.chip.contains(e.target)) mlChipHide(); }, true);
   addEventListener('mouseup', () => { if (ml.drag) { ml.drag = false; mlOnSel(); } }, true);
   if (window.visualViewport) visualViewport.addEventListener('resize', debounce(() => { if (ml.act && document.activeElement === ml.act.ta) mlShowCaret(); }, 60));
   new MutationObserver(() => { if (ml.tab) mlRedraw(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
@@ -73,7 +73,7 @@ function mlDetach() {
   if (ml.act && !t.model.isDisposed()) mlMirror();
   mlPopClose(); mlBarHide(); mlChipHide(); mlFindClose(false);
   if (ml.sub && ml.sub.dispose) ml.sub.dispose();
-  ml.sub = null; ml.tab = null; ml.act = null; ml.blocks = []; ml.lines = []; ml.all = false; ml.doc.classList.remove('ml-all'); ml.doc.textContent = '';
+  ml.sub = null; ml.sel = null; ml.tab = null; ml.act = null; ml.blocks = []; ml.lines = []; ml.all = false; ml.doc.classList.remove('ml-all'); ml.doc.textContent = '';
 }
 /** Правки модели приходят через свою подписку (mlOnModel) — она знает, какие именно строки изменились */
 function mdLiveOnChange() { }
@@ -239,6 +239,7 @@ function mlField(b, cell) {
   const code = b.type === 'fence' || b.type === 'code' || b.type === 'front' || b.type === 'math' || b.type === 'html';
   const hl = el('div', { class: 'ml-hl', 'aria-hidden': 'true' });
   const ta = el('textarea', { class: 'ml-ta', rows: '1', 'aria-label': cell ? 'Ячейка таблицы' : 'Правка блока', spellcheck: code ? 'false' : 'true', autocapitalize: code ? 'off' : 'sentences', autocomplete: 'off', autocorrect: code ? 'off' : 'on' });
+  ta.readOnly = !!ml.tab.readOnly;
   ta.addEventListener('input', mlOnInput);
   ta.addEventListener('beforeinput', mlBeforeInput);
   ta.addEventListener('compositionstart', () => { ml.comp = true; });
@@ -254,6 +255,7 @@ function mlFieldText(b) {
   return { pre: pre.length ? pre : [''], val: out.join('\n') };
 }
 function mlOpen(b, at, to, o = {}) {
+  ml.sel = null;
   if (b.type === 'table' && !o.source) { const p = mlCellAt(b, at); if (to && to[1] > at[1] && to[0] === at[0] && !o.rc) o = Object.assign({ all: true }, o); mlCellOpen(b, p.r, p.c, o.cell ? o.cell[0] : p.off, o.cell ? o.cell[1] : p.off, o); return; }
   const f = mlField(b), v = mlFieldText(b);
   ml.act = { blk: b, el: b.el, ta: f.ta, hl: f.hl, box: f.box, pre: v.pre, val: v.val };
@@ -317,10 +319,19 @@ function mlPos(off) {
 }
 const mlCaret = () => [mlPos(ml.act.ta.selectionStart), mlPos(ml.act.ta.selectionEnd)];
 
+/** «Только чтение»: сообщить и ничего не менять */
+function mlRo() {
+  if (!ml.tab || !ml.tab.readOnly) return false;
+  if (Date.now() - (ml.roAt || 0) > 2500) { ml.roAt = Date.now(); toast('Файл открыт только для чтения (Правка → Только чтение)', 'info', 2200); }
+  return true;
+}
+/** Переключили «Только чтение»: открытое поле подчиняется сразу */
+function mdLiveReadOnly() { if (ml.act) { ml.act.ta.readOnly = !!ml.tab.readOnly; mlPopClose(); } }
 /** Записать новые строки в модель одной наименьшей заменой. kind: 'ins' | 'del' — печать (объединяется для отмены), 'op' — действие */
 function mlPush(lines, kind) {
+  if (mlRo()) return false;
   const ed = mdMinEdit(ml.lines, lines), m = ml.tab.model;
-  ml.lines = lines;
+  ml.lines = lines; ml.sel = null;
   if (!ed) return false;
   const now = Date.now();
   if (kind === 'op' || kind !== ml.kind || now - ml.at > 900) m.pushStackElement();
@@ -332,10 +343,11 @@ function mlPush(lines, kind) {
   return true;
 }
 /** Действие над строками документа */
-function mlApply(res, o) { if (!res) return false; mlPush(res.lines, 'op'); mlSync(res.at, res.to, o); mlShowCaret(); return true; }
+function mlApply(res, o) { if (!res) return false; if (mlRo()) return true; mlPush(res.lines, 'op'); mlSync(res.at, res.to, o); mlShowCaret(); return true; }
 /** Новое значение поля → документ */
 function mlSetValue(v, s, e = s, kind = 'op') {
   const a = ml.act, b = a.blk;
+  if (mlRo()) { if (a.ta.value !== a.val) { a.ta.value = a.val; mlPaint(); } return; }
   if (a.cell) { a.ta.value = v; a.ta.setSelectionRange(s, e); mlCellCommit(kind); return; }
   const nv = v.split('\n'), ov = a.val.split('\n');
   let p = 0, q = 0;
@@ -375,6 +387,7 @@ function mlBeforeInput(e) {
   else if (e.inputType === 'historyRedo') { e.preventDefault(); mlHistory('redo'); }
 }
 function mlHistory(what) {
+  if (mlRo()) return;
   const m = ml.tab.model;
   ml.kind = '';
   if (typeof m[what] === 'function') m[what](); else editor.trigger('codepad', what, null);
@@ -385,22 +398,37 @@ function mlOnModel(e) {
   const act = ml.act, focused = act && document.activeElement === act.ta;
   let at = act ? mlCaret()[0] : null;
   const cell = act && act.cell ? [act.r, act.c] : null;
+  if (cell) act.sel = [act.ta.selectionStart, act.ta.selectionEnd];
+  const old = ml.lines; ml.sel = null;
   ml.lines = ml.tab.model.getLinesContent(); ml.ver = ml.tab.model.getVersionId();
   const ch = e && e.changes ? [...e.changes] : [];
   if (at && ch.length && (e.isUndoing || e.isRedoing)) {
     const c = ch[0], t = c.text.split(/\r\n|\r|\n/);
     at = [c.range.startLineNumber - 1 + t.length - 1, t.length > 1 ? t[t.length - 1].length : c.range.startColumn - 1 + t[0].length];
-  } else if (at) for (const c of ch) {
-    const l = at[0] + 1, col = at[1] + 1, r = c.range, t = c.text.split(/\r\n|\r|\n/);
-    if (l < r.startLineNumber || l === r.startLineNumber && col < r.startColumn) continue;
-    if (l > r.endLineNumber) at = [at[0] + t.length - 1 - (r.endLineNumber - r.startLineNumber), at[1]];
-    else if (l === r.endLineNumber && col >= r.endColumn) at = [r.startLineNumber - 1 + t.length - 1, (t.length > 1 ? 0 : r.startColumn - 1) + t[t.length - 1].length + col - r.endColumn];
-  }
-  if (at) at = [clamp(at[0], 0, ml.lines.length - 1), at[1]];
+  } else if (at) at = mlMapAt(old, at, ch);
+  else if (ml.last && !(e && e.isEolChange && !ch.length)) ml.last = mdMapCaret(old, ml.lines, ml.last);
+  if (at) at = act.blk.virt ? [ml.lines.length, 0] : [clamp(at[0], 0, ml.lines.length - 1), at[1]];
   ml.comp = false;
-  if (cell && at) { const b = mdBlocks(ml.lines).find(x => x.type === 'table' && x.s <= at[0] && x.e > at[0]); if (b) { mlSync(at, null, { move: true, rc: cell, noFocus: !focused }); if (focused) mlShowCaret(); return; } }
+  if (act && !at) { mlClose(); ml.last = null; mlSync(null); return; } // правимого абзаца больше нет — не писать в чужой
+  if (cell && at) {
+    const b = mdBlocks(ml.lines).find(x => x.type === 'table' && x.s <= at[0] && x.e > at[0]);
+    if (b) { mlSync(at, null, { move: true, rc: [Math.max(0, at[0] - b.s - 1), cell[1]], cell: act.sel, noFocus: !focused }); if (focused) mlShowCaret(); return; }
+  }
   mlSync(at, null, { move: true, noFocus: !focused });
   if (focused) mlShowCaret();
+}
+/** Место курсора после чужой правки: та же строка на новом месте; null — строка исчезла */
+function mlMapAt(old, at, ch) {
+  const to = mdMapCaret(old, ml.lines, at);
+  if (to || ml.tab._reloading) return to;
+  let [l, c] = at;
+  for (const x of ch) { // изменена и сама строка (команда над текстом, ИИ)
+    const r = x.range, t = x.text.split(/\r\n|\r|\n/), L = l + 1;
+    if (L < r.startLineNumber) continue;
+    if (L > r.endLineNumber) l += t.length - 1 - (r.endLineNumber - r.startLineNumber);
+    else if (t.length - 1 !== r.endLineNumber - r.startLineNumber) return null;
+  }
+  return [l, c];
 }
 /** Курсор «Живого» режима → в Monaco: строка состояния, ИИ и команды видят то же место */
 function mlMirror(at, to) {
@@ -523,6 +551,7 @@ function mlOnClick(e) {
   if (tg.closest('.ml-tools,.ml-add')) return;
   const cb = tg.closest('input[type=checkbox]');
   if (cb) {
+    if (mlRo()) { e.preventDefault(); return; }
     const b = cb.closest('.ml-blk')._b, k = [...b.el.querySelectorAll('input[type=checkbox]')].indexOf(cb), p = mdTaskAt(ml.lines, b.s, k);
     if (p) { const ls = ml.lines.slice(), l = ls[p[0]]; ls[p[0]] = l.slice(0, p[1]) + (l[p[1]] === ' ' ? 'x' : ' ') + l.slice(p[1] + 1); mlPush(ls, 'op'); const a = ml.act; mlSync(a ? mlCaret()[0] : null, a ? mlCaret()[1] : null, { keep: true }); }
     return;
@@ -597,7 +626,7 @@ function mlOnKey(e) {
     if (c === 'KeyF' && !sh) { done(); mlFindOpen(false); return; }
     if (c === 'KeyH' && !sh) { done(); mlFindOpen(true); return; }
     if (c === 'KeyZ' || c === 'KeyY' && !sh) { done(); mlHistory(c === 'KeyY' || sh ? 'redo' : 'undo'); return; }
-    if (c === 'KeyA' && !sh) { if (!field || a.cell || a.ta.selectionStart === 0 && a.ta.selectionEnd === a.ta.value.length) { done(); if (a) mlClose(); mlAll(true); } return; }
+    if (c === 'KeyA' && !sh) { if (!field || a.ta.selectionStart === 0 && a.ta.selectionEnd === a.ta.value.length) { done(); if (a) mlClose(); mlAll(true); } return; }
     if (field || mlDocSel()) {
       const run = sh ? { Digit7: 'mdOl', Digit8: 'mdUl', Digit9: 'mdTask', KeyX: 'mdStrike', KeyM: 'mdHighlight' }[c] : { KeyB: 'mdBold', KeyI: 'mdItalic', KeyK: 'mdLink', KeyE: 'mdCode', Digit1: 'mdH1', Digit2: 'mdH2', Digit3: 'mdH3' }[c];
       if (run && field) { done(); runCmd(run); return; }
@@ -629,7 +658,7 @@ function mlOnKey(e) {
 }
 /** Enter: новый абзац, следующий пункт, строка кода */
 function mlEnter(soft) {
-  const a = ml.act; if (!a) return;
+  const a = ml.act; if (!a || mlRo()) return;
   if (a.cell) { if (soft) mlReplace(a.ta.selectionStart, a.ta.selectionEnd, '\n'); else mlCellNext('down'); return; }
   let v = a.ta.value, s = a.ta.selectionStart, z = a.ta.selectionEnd;
   if (s !== z) { mlSetValue(v.slice(0, s) + v.slice(z), s); if (!ml.act || ml.act.cell) return; return mlEnter(soft); }
@@ -755,18 +784,80 @@ function mlBlockOp(op) {
 /* ---------- Выделение через несколько блоков ---------- */
 function mlAll(on) { ml.all = on; ml.doc.classList.toggle('ml-all', on); getSelection().removeAllRanges(); if (on) ml.box.focus({ preventScroll: true }); }
 /** Выделенный мышью кусок документа: [начало, конец] или null */
-function mlDocSel() {
-  if (ml.all) return [[0, 0], [ml.lines.length - 1, ml.lines[ml.lines.length - 1].length]];
+/** Выделенный мышью Range оформленного документа или null. saved — помнить его, пока открыты меню или палитра */
+function mlDocRange(saved) {
   const s = getSelection();
-  if (!s || s.isCollapsed || !s.rangeCount || !ml.doc.contains(s.anchorNode) || !ml.doc.contains(s.focusNode)) return null;
-  const r = s.getRangeAt(0), p = mlPointPos(r.startContainer, r.startOffset), q = mlPointPos(r.endContainer, r.endOffset);
+  if (s && !s.isCollapsed && s.rangeCount && ml.doc.contains(s.anchorNode) && ml.doc.contains(s.focusNode)) return s.getRangeAt(0);
+  return saved && ml.sel && ml.doc.contains(ml.sel.r.startContainer) && ml.doc.contains(ml.sel.r.endContainer) ? ml.sel.r : null;
+}
+const mlSameRange = (a, b) => a.startContainer === b.startContainer && a.startOffset === b.startOffset && a.endContainer === b.endContainer && a.endOffset === b.endOffset;
+/** Ячейки таблицы b, попавшие в выделение: { b, list: [[строка, столбец]], full } */
+function mlSelCells(b, r) {
+  const all = [...b.el.querySelectorAll('[data-r]')], list = all.filter(td => r.intersectsNode(td));
+  const edge = (td, end) => { const t = r.cloneRange(); if (end) t.setStart(td, 0); else t.setEnd(td, td.childNodes.length); return !t.toString().trim() && td.textContent.trim(); };
+  if (list.length > 1 && list[list.length - 1].contains(r.endContainer) && edge(list[list.length - 1], true)) list.pop();
+  if (list.length > 1 && list[0].contains(r.startContainer) && edge(list[0], false)) list.shift();
+  return { b, list: list.map(td => [+td.dataset.r, +td.dataset.c]), full: list.length === all.length };
+}
+/**
+ * Выделение документа: [начало, конец] исходника или null. Таблица в нём — особая:
+ * only — выделены только её ячейки; parts — таблицы на краях выделения (захвачены частично, если !full)
+ */
+function mlDocSel(saved) {
+  if (ml.all) return [[0, 0], [ml.lines.length - 1, ml.lines[ml.lines.length - 1].length]];
+  const r = mlDocRange(saved);
+  if (!r) return null;
+  if (ml.sel && ml.sel.src && mlSameRange(r, ml.sel.r)) return ml.sel.src;
+  const p = mlPointPos(r.startContainer, r.startOffset), q = mlPointPos(r.endContainer, r.endOffset);
   if (!p || !q) return null;
   // блок захвачен с самого начала — вместе с маркером
   const at = p.b.type === 'table' || p.at[0] === p.b.s && p.at[1] <= mlEdge(p.b, 'start')[1] ? [p.b.s, 0] : p.at;
-  return [at, q.b.type === 'table' && p.b !== q.b ? mlEdge(q.b, 'end') : q.b.type === 'fence' && q.at[0] >= q.b.e - 1 ? mlEdge(q.b, 'end') : q.at];
+  const res = [at, q.b.type === 'table' || q.b.type === 'fence' && q.at[0] >= q.b.e - 1 ? mlEdge(q.b, 'end') : q.at];
+  if (p.b === q.b && p.b.type === 'table') {
+    res.only = mlSelCells(p.b, r);
+    if (p.rc && q.rc && p.rc + '' === q.rc + '') res.only.at = [p.cell[0], q.cell[1]]; // кусок одной ячейки
+  } else res.parts = [p.b, q.b].map(b => b.type === 'table' ? mlSelCells(b, r) : null);
+  return res;
 }
-function mlSelSource([a, z]) { const ls = ml.lines.slice(a[0], z[0] + 1); ls[ls.length - 1] = ls[ls.length - 1].slice(0, z[1]); ls[0] = ls[0].slice(a[1]); return ls.join('\n'); }
-function mlSelReplace([a, z], text) {
+function mlSelSource(sel) {
+  const [a, z] = sel;
+  if (sel.only) { // ячейки — с табуляцией, как из Excel
+    const t = mlTableOf(sel.only.b), rows = new Map();
+    for (const [r, c] of sel.only.list) { const s = mdCellToText(t.cells[r][c]), v = sel.only.at ? s.slice(...sel.only.at) : s; rows.set(r, rows.has(r) ? rows.get(r) + '\t' + v : v); }
+    return [...rows.values()].join('\n');
+  }
+  const ls = ml.lines.slice(a[0], z[0] + 1); ls[ls.length - 1] = ls[ls.length - 1].slice(0, z[1]); ls[0] = ls[0].slice(a[1]); return ls.join('\n');
+}
+const mlTableOf = b => mdParseTable(mlDedent(b).split('\n'));
+function mlSelReplace(sel, text) {
+  if (mlRo()) return;
+  let [a, z] = sel;
+  if (sel.only) { // только ячейки таблицы: очищаются выделенные, шапка и соседние строки остаются
+    const { b, list, at: cut } = sel.only, t = mlTableOf(b), hit = cut ? list : list.filter(x => x[0] > 0);
+    if (!hit.length) { toast('Шапка таблицы так не удаляется: щёлкните в её ячейку или используйте кнопки над таблицей', 'info', 3000); return; }
+    const [r, c] = hit[0], old = mdCellToText(t.cells[r][c]), from = cut ? cut[0] : 0;
+    for (const [i, k] of hit) t.cells[i][k] = '';
+    t.cells[r][c] = mdTextToCell(cut ? old.slice(0, cut[0]) + text + old.slice(cut[1]) : text.trim());
+    mlTableWrite(b, t, 'op');
+    const n = from + (cut ? text : text.trim()).length;
+    mlSync([b.s + (r ? r + 1 : 0), 0], null, { move: true, rc: [r, c], cell: [n, n] }); mlShowCaret(); return;
+  }
+  if (sel.parts && sel.parts.some(x => x && !x.full)) {
+    // таблица захвачена краем: в ней очищаются ячейки, а текст вне её удаляется как обычно
+    const ls = ml.lines.slice(), [p, q] = sel.parts;
+    for (const x of [p, q]) if (x && !x.full) {
+      const t = mlTableOf(x.b), pre = x.b.ind ? ls[x.b.s].slice(0, x.b.ind) : '';
+      for (const [r, c] of x.list) if (r) t.cells[r][c] = '';
+      ls.splice(x.b.s, x.b.e - x.b.s, ...mdTableLines(t).map(l => pre + l));
+    }
+    if (p && !p.full) { let k = p.b.e; while (k < z[0] && !ls[k].trim()) k++; a = [k, 0]; }
+    if (q && !q.full) { let k = q.b.s - 1; while (k > a[0] && !ls[k].trim()) k--; z = [k, k < 0 ? 0 : ls[k].length]; }
+    if (z[0] < a[0] || z[0] === a[0] && z[1] < a[1]) z = a; // между таблицами ничего нет
+    const t = (ls[a[0]].slice(0, a[1]) + text).split('\n'), n = t.length - 1, at = [a[0] + n, t[n].length];
+    t[n] += ls[z[0]].slice(z[1]);
+    ls.splice(a[0], z[0] - a[0] + 1, ...t);
+    mlApply({ lines: ls, at }, { move: true }); return;
+  }
   const t = (ml.lines[a[0]].slice(0, a[1]) + text).split('\n'), n = t.length - 1, at = [a[0] + n, t[n].length];
   t[n] += ml.lines[z[0]].slice(z[1]);
   if (ml.all) mlAll(false);
@@ -779,13 +870,72 @@ function mlOnCopy(e) {
   e.preventDefault(); e.clipboardData.setData('text/plain', mlSelSource(s));
   if (e.type === 'cut') mlSelReplace(s, '');
 }
+/**
+ * Команда над выделенным текстом: выделение берётся из поля или с документа (скрытый Monaco о нём не знает).
+ * fn(текст) → новый текст или null. word — без выделения брать слово под курсором, lines — целые строки,
+ * whole — текст нужен целиком (сортировка, форматирование), по ячейкам не делится.
+ * true — выполнено или отказано с сообщением; false — ничего не выделено, решать вызвавшему
+ */
+function mdLiveApply(fn, { word = false, lines = false, whole = false } = {}) {
+  if (!mdLiveOn()) return false;
+  if (mlRo()) return true;
+  const run = s => { const r = fn(s); return r == null ? null : String(r).replace(/\r\n?/g, '\n'); }, a = ml.act;
+  if (a) {
+    const v = a.ta.value; let s = a.ta.selectionStart, e = a.ta.selectionEnd;
+    if (s === e) {
+      if (!word) return false;
+      const w = /[\p{L}\p{N}_]/u; while (s > 0 && w.test(v[s - 1])) s--; while (e < v.length && w.test(v[e])) e++;
+      if (s === e) { toast('Выделите текст или поставьте курсор на слово', 'info', 1800); return true; }
+    } else if (lines) { s = v.lastIndexOf('\n', s - 1) + 1; if (v[e - 1] === '\n' && e - 1 > s) e--; const n = v.indexOf('\n', e); e = n < 0 ? v.length : n; }
+    const r = run(v.slice(s, e));
+    if (r === v.slice(s, e)) toast('Изменений нет', 'info', 1200); else if (r != null) mlReplace(s, e, r, s, s + r.length);
+    return true;
+  }
+  const sel = mlDocSel(true);
+  if (!sel) { if (word) toast('Выделите текст или поставьте курсор на слово', 'info', 1800); return word; }
+  if (sel.only) {
+    const { b, list, at } = sel.only;
+    if (list.length > 1 && (lines || whole)) { toast('Выделены ячейки таблицы — эта команда работает с обычным текстом. Выделите абзацы или снимите выделение', 'info', 3500); return true; }
+    const t = mlTableOf(b); let n = 0;
+    for (const [r, c] of list) {
+      const s = mdCellToText(t.cells[r][c]), [f, e] = at || [0, s.length]; if (f === e) continue;
+      const x = run(s.slice(f, e)); if (x != null && x !== s.slice(f, e)) { t.cells[r][c] = mdTextToCell(s.slice(0, f) + x + s.slice(e)); n++; }
+    }
+    if (!n) { toast('Изменений нет', 'info', 1200); return true; }
+    mlTableWrite(b, t, 'op'); mlSync(null);
+    const nb = ml.blocks[mdBlockAt(ml.blocks, b.s)], td = ([r, c]) => nb.el.querySelector(`[data-r="${r}"][data-c="${c}"]`);
+    mlSelNodes(td(list[0]), td(list[list.length - 1]), null);
+    return true;
+  }
+  if (sel.parts && sel.parts.some(x => x && !x.full)) { toast('Выделение захватывает часть таблицы — выделите её целиком или только текст', 'info', 3500); return true; }
+  let [p, q] = sel;
+  if (lines) { if (q[1] === 0 && q[0] > p[0]) q = [q[0] - 1, 0]; p = [p[0], 0]; q = [q[0], ml.lines[q[0]].length]; }
+  const src = mlSelSource([p, q]), r = run(src);
+  if (r == null) return true;
+  if (r === src) { toast('Изменений нет', 'info', 1200); return true; }
+  const t = (ml.lines[p[0]].slice(0, p[1]) + r).split('\n'), n = t.length - 1, to = [p[0] + n, t[n].length], all = ml.all;
+  t[n] += ml.lines[q[0]].slice(q[1]);
+  mlPush([...ml.lines.slice(0, p[0]), ...t, ...ml.lines.slice(q[0] + 1)], 'op'); mlSync(null);
+  // выделение остаётся: следующая команда работает с тем же куском, а не со всем файлом
+  if (!all) { const x = ml.blocks[Math.max(0, mdBlockAt(ml.blocks, p[0]))], y = ml.blocks[Math.max(0, mdBlockAt(ml.blocks, to[0]))]; for (const k of [x, y]) if (k && !k.el._ok) mlRender(k); if (x) mlSelNodes(x.el, y.el, [p, to]); }
+  return true;
+}
+/** Выделить на экране от узла a до узла b; src — точное место в исходнике */
+function mlSelNodes(a, b, src) {
+  const r = document.createRange(), s = getSelection();
+  r.setStart(a, 0); r.setEnd(b, b.childNodes.length);
+  s.removeAllRanges(); s.addRange(r);
+  ml.sel = { r: r.cloneRange(), src };
+}
+/** Выделенный текст для команд, которые только читают (суммы, сводка); '' — ничего не выделено */
+function mdLivePicked() { if (ml.act) return mdLiveSelText(); const s = mlDocSel(true); return s ? mlSelSource(s) : ''; }
 /** Клавиши, когда поле не открыто */
 function mlDocKey(e, done) {
   const sel = mlDocSel(), k = e.key, mod = e.ctrlKey || e.metaKey;
   if (sel) {
     if (k === 'Backspace' || k === 'Delete') { done(); mlSelReplace(sel, ''); return; }
     if (k === 'Enter' && !mod) { done(); mlSelReplace(sel, ''); return; }
-    if (k === 'Escape') { mlAll(false); return; }
+    if (k === 'Escape') { mlAll(false); ml.sel = null; return; }
     if (k.length === 1 && !mod && !e.altKey) { done(); mlSelReplace(sel, k); return; }
     if (mod && e.code === 'KeyV') { // вставка вместо выделенного
       done(); navigator.clipboard.readText().then(t => mlSelReplace(sel, t.replace(/\r\n?/g, '\n'))).catch(() => toast('Браузер не дал прочитать буфер обмена: щёлкните в текст и вставьте ещё раз', 'info', 4000)); return;
@@ -804,6 +954,7 @@ function mlDocKey(e, done) {
 /* ---------- Вставка ---------- */
 function mlOnPaste(e) {
   const a = ml.act; if (!a) return;
+  if (mlRo()) { e.preventDefault(); return; }
   const ta = a.ta, s = ta.selectionStart, z = ta.selectionEnd, plain = ['fence', 'code', 'front', 'math', 'html'].includes(a.blk.type) && !a.cell;
   const text = e.clipboardData ? e.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n') : '';
   const r = plain ? null : mdReadPaste(e, ta.value.slice(s, z));
@@ -824,6 +975,12 @@ function mdLiveInsertText(text, asBlock) {
   if (asBlock && ml.act.blk.type !== 'item') mlInsertBlock(text, text.length, text.length);
   else mlReplace(s, z, text);
   mlShowCaret(); mlSuggest();
+}
+/** Команда «Вставить»: вместо выделенного или в место курсора */
+function mdLivePaste(text) {
+  if (mlRo()) return;
+  const t = text.replace(/\r\n?/g, '\n'), sel = ml.act ? null : mlDocSel(true);
+  if (sel) mlSelReplace(sel, t); else mdLiveInsertText(t);
 }
 /** Картинка, перетащенная в точку x, y */
 function mdLiveInsertAt(text, x, y) {
@@ -922,11 +1079,20 @@ function mdLiveTrig(id) {
     case 'moveLinesDownAction': if (ml.act) mlBlockOp('down'); return true;
     case 'trimTrailingWhitespace': case 'indentationToSpaces': case 'indentationToTabs': { const x = editor.getAction(id); if (x) x.run(); return true; }
     case 'transformToUppercase': case 'transformToLowercase': {
-      if (!ml.act) return true;
-      const ta = ml.act.ta, s = ta.selectionStart, e = ta.selectionEnd, t = ta.value.slice(s, e);
-      if (t) mlReplace(s, e, short.endsWith('Uppercase') ? t.toLocaleUpperCase('ru') : t.toLocaleLowerCase('ru'), s, e); return true;
+      mdLiveApply(t => short.endsWith('Uppercase') ? t.toLocaleUpperCase('ru') : t.toLocaleLowerCase('ru'), { word: true }); return true;
     }
-    default: mlMirror(); setViewMode('editor'); return false;
+    case 'selectAll': if (ml.act) mlClose(); mlSync(null); mlAll(true); return true;
+    case 'clipboardCopyAction': case 'clipboardCutAction': {
+      const s = mdLivePicked(), doc = ml.act ? null : mlDocSel(true), cut = short === 'clipboardCutAction';
+      if (!s) { toast('Сначала выделите текст', 'info', 1600); return true; }
+      if (cut && mlRo()) return true;
+      copyText(s).then(ok => {
+        if (!ok) toast('Браузер не дал доступ к буферу обмена', 'warn', 2500);
+        else if (cut) { if (doc) mlSelReplace(doc, ''); else if (ml.act && mdLiveSelText() === s) mlReplace(ml.act.ta.selectionStart, ml.act.ta.selectionEnd, ''); }
+      });
+      return true;
+    }
+    default: { const s = ml.act ? null : mlDocSel(true); if (s) mlMirror(s[0], s.only || s.parts && s.parts.some(x => x && !x.full) ? null : s[1]); else mlMirror(); setViewMode('editor'); return false; }
   }
 }
 
@@ -1014,6 +1180,7 @@ function mlCellKey(e, done) {
   return false;
 }
 function mlTableOp(op, b, r, c, arg) {
+  if (mlRo()) return;
   const t = mdTableEdit(mdParseTable(mlDedent(b).split('\n')), op, r, c, arg);
   if (!t) return;
   mlTableWrite(b, t, 'op');
@@ -1081,6 +1248,7 @@ function mlPopClose(user) { if (user && ml.pop) ml.popNo = ml.pop.ctx.kind + ml.
 /* ---------- Панель над выделенным текстом ---------- */
 const mlBarSoon = debounce(() => mlBarShow(), 140);
 function mlOnSel() {
+  if (mdLiveOn() && !ml.act) { const r = mlDocRange(); if (r && !(ml.sel && mlSameRange(r, ml.sel.r))) ml.sel = { r: r.cloneRange() }; }
   if (!mdLiveOn() || !ml.act || document.activeElement !== ml.act.ta) return;
   mlMirrorSoon();
   if (ml.act.ta.selectionStart === ml.act.ta.selectionEnd) mlBarHide(); else if (!ml.drag) mlBarSoon();
@@ -1182,7 +1350,7 @@ function mlFindPaint() {
   CSS.highlights.set('ml-find', all); CSS.highlights.set('ml-find-cur', cur);
 }
 function mlFindReplace(all) {
-  const f = ml.find, h = f.hits; if (!h.length || f.i < 0) return;
+  const f = ml.find, h = f.hits; if (!h.length || f.i < 0 || mlRo()) return;
   const to = ml.fr.value, ls = ml.lines.slice(), list = all ? h : [h[f.i]];
   for (let i = list.length - 1; i >= 0; i--) { const x = list[i]; ls[x.l] = ls[x.l].slice(0, x.s) + to + ls[x.l].slice(x.e); }
   f.from = all ? [0, 0] : [list[0].l, list[0].s + to.length];
