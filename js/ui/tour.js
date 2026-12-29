@@ -64,7 +64,7 @@ const TOUR_LESSONS = [
       { at: '#editorHost', title: 'Дублировать строку', text: () => `Поставьте курсор на строку и нажмите ${keyLabel('dupLine')}.`, before: () => { tourPanels(false, false); tourFile('text', 'яблоки\nгруши\nсливы'); editor.focus(); }, check: () => state.active.model.getLineCount() > 3 },
       { at: '#editorHost', title: 'Переместить строку', text: () => `${kbd('Alt+↑')} и ${kbd('Alt+↓')} двигают строку вверх и вниз.`, before: () => { tour.ctx = tourText(); }, check: () => tourText() !== tour.ctx },
       { at: '#editorHost', title: 'Нумерация столбцом', text: () => `${kbd('Alt+C')} — редактор столбцов: поставит числа по порядку в начале каждой строки. Попробуйте «Числа по порядку».`, before: () => { editor.setPosition({ lineNumber: 1, column: 1 }); editor.focus(); }, check: () => /^\d/.test(tourText()) && !$('.modal-back') },
-      { at: '#btnRec', title: 'Макрос', text: 'Красная кнопка записывает ваши действия, треугольник рядом повторяет их сколько нужно раз.' },
+      { at: '#btnRec', title: 'Макрос', text: 'Круглая кнопка записывает ваши действия, треугольник рядом повторяет их сколько нужно раз.' },
       { at: '#editorHost', title: 'Любая команда — F1', text: 'Нажмите F1 и начните писать название: «сортировать», «кодировка», «тема». Не нужно помнить, где что лежит.', before: () => editor.focus(), check: () => !!$('.quick-input-widget:not([style*="display: none"])') },
     ],
   },

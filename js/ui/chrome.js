@@ -263,14 +263,22 @@ function buildMenubar() {
   const add = (name, cls, items, html) => {
     const b = el('button', { class: 'menu-top ' + cls, type: 'button', title: html ? 'Меню' : null, 'aria-haspopup': 'menu' });
     if (html) b.innerHTML = html; else b.textContent = name;
-    const open = focus => showMenu(items(), { anchor: b, owner: b, minWidth: 250, focus, title: name });
+    const next = d => { const all = $$('#menus .menu-top').filter(x => x.offsetParent); return all[(all.indexOf(b) + d + all.length) % all.length]; };
+    const dir = e => e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
+    const open = focus => {
+      const m = showMenu(items(), { anchor: b, owner: b, minWidth: 250, focus, title: name });
+      // стрелки влево и вправо — в соседнее меню
+      if (m && !uiSheetMode()) m.addEventListener('keydown', e => { const d = dir(e); if (d && !e.defaultPrevented) { e.preventDefault(); next(d)._open(true); } });
+    };
+    b._open = open;
     b.addEventListener('mousedown', e => { if (uiSheetMode()) return; e.preventDefault(); b._t = Date.now(); if (b.classList.contains('open')) closeMenus(); else open(false); });
     // щелчок без нажатия мыши — клавиатура или касание
     b.addEventListener('click', () => { if (!uiSheetMode() && Date.now() - (b._t || 0) < 700) return; if (b.classList.contains('open')) closeMenus(); else open(true); });
     b.addEventListener('mouseenter', () => { if (openMenuOwner && openMenuOwner !== b && openMenuOwner.classList.contains('menu-top')) open(false); });
     b.addEventListener('keydown', e => {
-      const d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0;
-      if (d) { const all = $$('#menus .menu-top').filter(x => x.offsetParent); all[(all.indexOf(b) + d + all.length) % all.length].focus(); }
+      const d = dir(e);
+      if (d) next(d).focus();
+      else if (e.key === 'Escape' && editor) { e.preventDefault(); editor.focus(); }
       else if (e.key === 'ArrowDown') { e.preventDefault(); open(true); }
     });
     host.append(b);

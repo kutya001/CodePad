@@ -108,14 +108,17 @@ function choiceDialog(title, message, choices) {
 }
 
 /* ---------- Выпадающие и контекстные меню ---------- */
-let openMenuEl = null, openMenuOwner = null;
+let openMenuEl = null, openMenuOwner = null, menuPrevFocus = null;
 const openSubs = []; // открытые вложенные меню, от внешнего к внутреннему
 /** Телефон: меню показываем листом снизу, вложенные — на том же листе с кнопкой «Назад» */
 function uiSheetMode() { return !!(window.matchMedia && window.matchMedia('(max-width: 640px)').matches); }
 function closeSubs(level = 0) { while (openSubs.length > level) { const s = openSubs.pop(); s.menu.remove(); s.row.classList.remove('sub-open'); } }
 function closeMenus() {
+  const a = document.activeElement, back = openMenuEl && !openMenuEl._back && a && a.closest('.menu') ? menuPrevFocus : null;
   closeSubs();
   if (openMenuEl) { (openMenuEl._back || openMenuEl).remove(); openMenuEl = null; }
+  menuPrevFocus = null;
+  if (back && back.isConnected) back.focus({ preventScroll: true }); // фокус — туда, откуда открыли меню
   if (openMenuOwner) { openMenuOwner.classList.remove('open'); openMenuOwner = null; }
 }
 /** Пункты: { label, icon, key, checked, disabled, danger, badge, run, sub: () => пункты } | { sep } | { header } */
@@ -160,6 +163,7 @@ function menuFill(m, items, level, openSub) {
 function showMenu(items, { x = 0, y = 0, anchor = null, align = 'left', above = false, owner = null, minWidth, title = '', focus = false } = {}) {
   closeMenus();
   if (uiSheetMode()) { menuSheet(items, title || (owner && owner.textContent.trim()) || ''); if (owner) { owner.classList.add('open'); openMenuOwner = owner; } return openMenuEl; }
+  menuPrevFocus = document.activeElement;
   const m = el('div', { class: 'menu', role: 'menu' });
   if (minWidth) m.style.minWidth = minWidth + 'px';
   const place = (menu, r, side) => {
@@ -229,6 +233,14 @@ document.addEventListener('mousedown', e => {
 }, true);
 window.addEventListener('blur', () => { if (!openMenuEl || !openMenuEl._back) closeMenus(); });
 window.addEventListener('resize', () => { if (!openMenuEl || !openMenuEl._back) closeMenus(); });
+// меню открыто мышью, фокус ещё в редакторе: стрелки ведут в меню, а не двигают курсор
+document.addEventListener('keydown', e => {
+  if (!openMenuEl || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') || document.activeElement.closest('.menu')) return;
+  const rows = openMenuEl.querySelectorAll('.menu-item:not(.disabled)');
+  if (!rows.length) return;
+  e.preventDefault(); e.stopPropagation();
+  rows[e.key === 'ArrowDown' ? 0 : rows.length - 1].focus();
+}, true);
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && openMenuEl) { e.preventDefault(); e.stopPropagation(); closeMenus(); } }, true);
 
 /* ---------- Буфер обмена, скачивание ---------- */
