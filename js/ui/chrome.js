@@ -48,10 +48,7 @@ cmd('webRun', 'Обновить просмотр / выполнить', () => { 
 function applyTheme(theme) {
   settings.theme = theme || settings.theme; saveSettings();
   document.documentElement.dataset.theme = settings.theme;
-  if (window.monaco) monaco.editor.setTheme('cp-' + settings.theme);
-  const dark = settings.theme === 'dark';
-  const hl = $('#hljsLight'), hd = $('#hljsDark');
-  if (hl) hl.disabled = dark; if (hd) hd.disabled = !dark;
+  if (window.monaco) syntaxApply();
   const mt = $('meta[name="theme-color"]'); if (mt) mt.content = getComputedStyle(document.documentElement).getPropertyValue('--chrome').trim() || '#f0f0f0';
   if (state.active && state.active.type === 'md' && state.active.viewMode !== 'editor') renderMdPreview(true);
 }
@@ -59,6 +56,7 @@ function applyEditorOptions() {
   if (!editor) return;
   editor.updateOptions(editorLook());
   if (side.ed) side.ed.updateOptions(editorLook());
+  syntaxBrackets();
   renderToolbarState();
 }
 
@@ -222,6 +220,8 @@ const MENUS = {
     mi('settings', { icon: 'settings' }),
     { header: 'Тема окна' },
     mi('themeClassic', { checked: settings.theme === 'classic', label: 'Классическая (Notepad++)' }), mi('themeLight', { checked: settings.theme === 'light', label: 'Светлая' }), mi('themeDark', { checked: settings.theme === 'dark', label: 'Тёмная' }),
+    { header: 'Подсветка кода' },
+    mi('syntaxPick', { icon: 'palette' }), mi('syntaxStyles', { icon: 'highlighter' }), mi('syntaxInspect', { icon: 'help' }),
     SEP,
     mi('shortcuts', { icon: 'keyboard' }),
     { label: 'Клавиши как в Notepad++', checked: settings.nppKeys, run: () => { settings.nppKeys = !settings.nppKeys; saveSettings(); keysRebuild(); buildMainToolbar(); } },

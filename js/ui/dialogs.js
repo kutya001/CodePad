@@ -32,6 +32,7 @@ function openSettings() {
   box.append(
     el('h4', { text: 'Внешний вид' }),
     row('Тема', null, sel('theme', [['classic', 'Классическая (Notepad++)'], ['light', 'Светлая'], ['dark', 'Тёмная']], () => applyTheme(settings.theme))),
+    row('Подсветка синтаксиса', 'Тема, цвета и шрифт кода', el('button', { class: 'btn', type: 'button', html: icon('palette') + '<span>Стили и подсветка…</span>', onclick: () => runCmd('syntaxStyles') })),
     row('В окне', 'Панели проекта, структуры и ИИ — в меню «Вид»', el('div', { class: 'set-checks' }, chk('toolbar', 'Панель инструментов', lay), chk('typeBar', 'Все инструменты файла на панели', lay), chk('statusbar', 'Строка состояния', lay))),
     row('Размер шрифта', null, num('fontSize', 9, 32, ed)),
     row('Шрифт редактора', 'Через запятую, по порядку предпочтения', txt('fontFamily', ed)),

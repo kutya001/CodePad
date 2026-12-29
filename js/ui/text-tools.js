@@ -272,7 +272,7 @@ function editorContextInit() {
       msub('Регистр', () => [mi('upper'), mi('lower'), mi('caseProper'), mi('caseSentence'), mi('fixLayout')]),
       msub('Пометить цветом', () => [...Array.from({ length: MARK_COLORS }, (_, i) => mi('mark' + (i + 1), { label: 'Цвет ' + (i + 1), swatch: 'mark-' + (i + 1) })), SEP, mi('markClear')], { icon: 'highlighter' }),
       mi('bmToggle', { icon: 'bookmark' }), SEP,
-      mi('goDef'), mi('selectAllOcc'), SEP,
+      mi('goDef'), mi('selectAllOcc'), mi('syntaxInspect', { icon: 'palette' }), SEP,
       mi('aiEdit', { icon: 'sparkles' }), mi('aiExplain', { label: 'ИИ: объяснить код' }), mi('aiFix', { label: 'ИИ: найти ошибки' }),
     ], { x: e.clientX, y: e.clientY, minWidth: 240, title: t.name });
   });

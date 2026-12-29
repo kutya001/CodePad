@@ -121,7 +121,7 @@ test('Запуск: окна и новые файлы всех типов отк
     for (const t of [...w.eval('state').tabs]) { w.activateTab(t); await new Promise(r => setTimeout(r, 10)); }
     let opened = 0;
     // окна ждут ответа пользователя — не ждём их, только проверяем, что открылись
-    for (const id of ['settings', 'about', 'shortcuts', 'aiSettings', 'palette', 'projects', 'newProject', 'dbSchema', 'aiChat', 'ghPanel', 'installApp', 'tour', 'columnEdit', 'textStats', 'hashes', 'welcome']) {
+    for (const id of ['syntaxStyles', 'settings', 'about', 'shortcuts', 'aiSettings', 'palette', 'projects', 'newProject', 'dbSchema', 'aiChat', 'ghPanel', 'installApp', 'tour', 'columnEdit', 'textStats', 'hashes', 'welcome']) {
       w.runCmd(id);
       await new Promise(r => setTimeout(r, 30));
       if (w.document.querySelector('.modal-back, .palette, .palette-back, #paneAi:not([hidden]), #paneGit:not([hidden])')) opened++;
