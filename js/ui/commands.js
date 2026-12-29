@@ -96,11 +96,12 @@ function setFontSize(n) {
 function setViewMode(mode) {
   const t = state.active; if (!t || !VIEW_TYPES.has(t.type)) return;
   if (mode === 'preview' && (t.type === 'css' || t.type === 'js')) mode = 'split';
+  if (mode === 'live' && t.type !== 'md' || mode === 'design' && t.type !== 'html') return;
   t.viewMode = mode;
   if (t.type === 'md') settings.mdMode = mode; else if (t.type === 'html') settings.webMode = mode;
   saveSettings();
   applyViewLayout(); renderToolbarState(); saveSessionSoon();
-  if (mode !== 'preview') editor.focus();
+  if (VIEW_WITH_EDITOR.has(mode)) editor.focus();
 }
 
 /* ---------- Файл / правка / поиск / вид ---------- */
@@ -442,12 +443,16 @@ cmd('mdToc', 'Markdown: Вставить / обновить оглавление
 cmd('viewEditor', 'Вид: только редактор', () => setViewMode('editor'), { needsTab: true });
 cmd('viewSplit', 'Вид: редактор и просмотр рядом', () => setViewMode('split'), { needsTab: true });
 cmd('viewPreview', 'Вид: только просмотр', () => setViewMode('preview'), { needsTab: true });
-cmd('viewCycle', 'Переключить режим просмотра', () => { const t = state.active; if (t && VIEW_TYPES.has(t.type)) setViewMode(t.type === 'css' || t.type === 'js' ? (t.viewMode === 'editor' ? 'split' : 'editor') : { editor: 'split', split: 'preview', preview: 'editor' }[t.viewMode]); }, { needsTab: true });
+cmd('viewLive', 'Вид: живой — смотреть и править сразу', () => setViewMode('live'), { needsTab: true });
+cmd('viewDesign', 'Вид: конструктор страницы', () => setViewMode('design'), { needsTab: true });
+/** Порядок режимов просмотра для типа файла */
+function viewModesFor(type) { return { md: ['editor', 'live', 'split', 'preview'], html: ['editor', 'design', 'split', 'preview'], css: ['editor', 'split'], js: ['editor', 'split'] }[type] || ['editor']; }
+cmd('viewCycle', 'Переключить режим просмотра', () => { const t = state.active; if (!t || !VIEW_TYPES.has(t.type)) return; const m = viewModesFor(t.type); setViewMode(m[(m.indexOf(t.viewMode) + 1) % m.length]); }, { needsTab: true });
 cmd('mdExportHtml', 'Markdown: Экспорт в HTML', () => mdExport(false), { needsTab: true });
 cmd('mdPrint', 'Markdown: Печать / PDF', () => mdExport(true), { needsTab: true });
 
 /* ---------- Веб: HTML / CSS / JS ---------- */
-cmd('webRefresh', 'Веб: Обновить просмотр', () => { web.script = null; web.fresh = false; if (state.active && state.active.viewMode === 'editor') setViewMode('split'); else renderWebPreview('reload'); }, { needsTab: true });
+cmd('webRefresh', 'Веб: Обновить просмотр', () => { web.script = null; web.fresh = false; if (state.active && (state.active.viewMode === 'editor' || state.active.viewMode === 'design')) setViewMode('split'); else renderWebPreview('reload'); }, { needsTab: true });
 cmd('webOpenTab', 'Веб: Открыть страницу в новой вкладке браузера', () => webOpenInBrowser(state.active), { needsTab: true });
 cmd('webConsole', 'Веб: Консоль', () => toggleConsole(), { needsTab: true });
 cmd('webExportSingle', 'Веб: Скачать страницу одним HTML-файлом', () => webExportSingle(state.active), { needsTab: true });
@@ -492,9 +497,11 @@ cmd('aiWide', 'ИИ: Чат на всё окно', () => aiToggleWide());
 cmd('memMigrate', 'ИИ: Перенести память в папку AI', () => memMigrate());
 
 /* ---------- Наборы инструментов по типам ---------- */
-const VIEW_SEGMENT = full => ({
+const VIEW_SEGMENT = (full, special) => ({
   segment: [
-    { cmd: 'viewEditor', icon: 'pencil', label: 'Редактор', active: t => t.viewMode === 'editor' },
+    { cmd: 'viewEditor', icon: 'code', label: 'Код', active: t => t.viewMode === 'editor' },
+    special === 'live' ? { cmd: 'viewLive', icon: 'pencil', label: 'Живой', active: t => t.viewMode === 'live' } : null,
+    special === 'design' ? { cmd: 'viewDesign', icon: 'layout', label: 'Конструктор', active: t => t.viewMode === 'design' } : null,
     { cmd: 'viewSplit', icon: 'columns', label: 'Рядом', active: t => t.viewMode === 'split' },
     full ? { cmd: 'viewPreview', icon: 'eye', label: 'Просмотр', active: t => t.viewMode === 'preview' } : null,
   ].filter(Boolean)
@@ -524,7 +531,7 @@ const TOOLBARS = {
     { icon: 'database', label: 'База', show: true, title: 'Схема базы данных: подсказки таблиц и столбцов, проверка имён, помощь ИИ', menuOnly: () => dbMenu() },
   ],
   md: [
-    VIEW_SEGMENT(true),
+    VIEW_SEGMENT(true, 'live'),
     { sep: true },
     { cmd: 'mdH1', text: 'H1', title: 'Заголовок 1' }, { cmd: 'mdH2', text: 'H2', title: 'Заголовок 2' }, { cmd: 'mdH3', text: 'H3', title: 'Заголовок 3' },
     { cmd: 'mdBold', icon: 'bold', title: 'Жирный (**текст**)' }, { cmd: 'mdItalic', icon: 'italic', title: 'Курсив (*текст*)' },
@@ -572,7 +579,7 @@ const TOOLBARS = {
     { cmd: 'foldAll', icon: 'collapse', title: 'Свернуть все процедуры' }, { cmd: 'unfoldAll', icon: 'expand', title: 'Развернуть всё' },
   ],
   html: [
-    VIEW_SEGMENT(true),
+    VIEW_SEGMENT(true, 'design'),
     { sep: true },
     { cmd: 'webRefresh', icon: 'refresh', label: 'Обновить', title: 'Обновить просмотр (Ctrl+Enter)' },
     { icon: 'monitor', label: 'Ширина', title: 'Ширина окна просмотра: телефон, планшет, ноутбук', menuOnly: widthMenu },

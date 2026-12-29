@@ -19,6 +19,8 @@ function defaultViewMode(type) {
   return 'editor';
 }
 const VIEW_TYPES = new Set(['md', 'html', 'css', 'js']);
+/** Режимы, в которых виден сам редактор Monaco (в «живом» Markdown и конструкторе он скрыт) */
+const VIEW_WITH_EDITOR = new Set(['editor', 'split']);
 
 function createTab(o) {
   const id = o.id || uid();
@@ -174,7 +176,7 @@ function activateTab(tab, { focus = true } = {}) {
   updateDirtyDiff(tab);
   aiRenderContext();
   if (tab.externalChange) showNotice(tab, 'changed'); else if (tab.deleted) showNotice(tab, 'deleted'); else hideNotice();
-  if (focus && tab.viewMode !== 'preview') editor.focus();
+  if (focus && VIEW_WITH_EDITOR.has(tab.viewMode)) editor.focus();
   saveSessionSoon();
   checkExternal(tab);
   const at = $('#tabbar .tab.active'); if (at) at.scrollIntoView({ block: 'nearest', inline: 'nearest' });
@@ -184,7 +186,7 @@ const draftTimers = new Map();
 function onTabContentChange(tab) {
   const dirty = isDirty(tab);
   if (tab._wasDirty !== dirty) { tab._wasDirty = dirty; renderTabs(); renderTreeMarks(); updateTitle(); }
-  if (tab === state.active) { analyzeSoon(); dirtyDiffSoon(); updateStatusSoon(); if (tab.type === 'md') mdPreviewSoon(); aiContextSoon(); }
+  if (tab === state.active) { analyzeSoon(); dirtyDiffSoon(); updateStatusSoon(); if (tab.type === 'md') mdPreviewSoon(); if (tab.viewMode === 'live') mdLiveOnChange(tab); else if (tab.viewMode === 'design') designOnChange(tab); aiContextSoon(); }
   webOnContentChange(tab);
   clearTimeout(draftTimers.get(tab.id));
   draftTimers.set(tab.id, setTimeout(() => saveDraft(tab), 1200));

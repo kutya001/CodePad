@@ -23,6 +23,8 @@ async function init() {
     setupRightPanel();
     setupSplitters();
     initWebPreview();
+    mdLiveInit();
+    designInit();
     setupDnD();
     vbaClipInit(); // раньше onGlobalKey: команда должна знать раскладку нажатой клавиши
     window.addEventListener('keydown', onGlobalKey, true);
@@ -30,6 +32,7 @@ async function init() {
     createEditor();
     await dbLoadAll();
     applyTheme(settings.theme);
+    syntaxInit();
     applyLayout();
     applyEditorOptions();
     renderTree(); renderTabs(); renderToolbar(); updateStatus(); updateTitle(); renderRightPanel();

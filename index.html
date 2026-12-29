@@ -22,6 +22,9 @@
   <link rel="stylesheet" href="css/layout.css">
   <link rel="stylesheet" href="css/panels.css">
   <link rel="stylesheet" href="css/preview.css">
+  <link rel="stylesheet" href="css/md-live.css">
+  <link rel="stylesheet" href="css/syntax.css">
+  <link rel="stylesheet" href="css/design.css">
   <link rel="stylesheet" href="css/ai.css">
   <link rel="stylesheet" href="css/git.css">
   <link rel="stylesheet" href="css/db.css">
@@ -90,7 +93,9 @@
         <div id="editorHost"></div>
         <div class="splitter" id="splitMd" hidden title="Потяните, чтобы изменить ширину; двойной щелчок — поровну"></div>
         <div id="mdPreview" hidden></div>
+        <div id="mdLive" hidden></div>
         <div id="webPreview" hidden></div>
+        <div id="designer" hidden></div>
         <div id="welcome" hidden></div>
         <div id="diffView" hidden>
           <div class="diff-bar" id="diffBar"></div>
@@ -167,6 +172,7 @@
   <script src="js/core/zip.js"></script>
   <!-- языки: типы файлов и логика SQL, JSON, VBA, Markdown, HTML/CSS/JS (без DOM) -->
   <script src="js/lang/types.js"></script>
+  <script src="js/lang/syntax.js"></script>
   <script src="js/lang/sql.js"></script>
   <script src="js/lang/json.js"></script>
   <script src="js/lang/vba.js"></script>
@@ -193,6 +199,8 @@
   <!-- GitHub -->
   <script src="js/git/github.js"></script>
   <script src="js/git/panel.js"></script>
+  <!-- визуальный конструктор HTML -->
+  <script src="js/design/designer.js"></script>
   <!-- интерфейс: команды, меню и панели, дерево, поиск, структура, просмотр, сравнение, диалоги, установка (PWA) -->
   <script src="js/ui/commands.js"></script>
   <script src="js/ui/chrome.js"></script>
@@ -200,6 +208,8 @@
   <script src="js/ui/search.js"></script>
   <script src="js/ui/outline.js"></script>
   <script src="js/ui/preview.js"></script>
+  <script src="js/ui/md-live.js"></script>
+  <script src="js/ui/syntax-themes.js"></script>
   <script src="js/ui/diff.js"></script>
   <script src="js/ui/dialogs.js"></script>
   <script src="js/ui/layout.js"></script>

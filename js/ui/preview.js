@@ -14,14 +14,17 @@ function applyViewLayout() {
   const mode = kind && t.viewMode !== 'editor' ? t.viewMode : 'editor';
   work.dataset.view = mode;
   const md = $('#mdPreview'), wp = $('#webPreview'), sp = $('#splitMd'), host = $('#editorHost');
-  md.hidden = !(kind === 'md' && mode !== 'editor');
-  wp.hidden = !(kind === 'web' && mode !== 'editor');
+  const live = kind === 'md' && mode === 'live', design = kind === 'web' && mode === 'design';
+  md.hidden = !(kind === 'md' && (mode === 'split' || mode === 'preview'));
+  wp.hidden = !(kind === 'web' && (mode === 'split' || mode === 'preview'));
   sp.hidden = mode !== 'split';
-  host.hidden = mode === 'preview';
+  host.hidden = mode !== 'editor' && mode !== 'split';
   host.style.flex = mode === 'split' ? `0 0 ${(settings.mdSplit * 100).toFixed(2)}%` : '';
   if (editor) editor.layout();
   if (!md.hidden) renderMdPreview(true);
   if (!wp.hidden) renderWebPreview(false);
+  if (live) mdLiveShow(t); else mdLiveHide();
+  if (design) designShow(t); else designHide();
   renderToolbarState();
 }
 
@@ -33,7 +36,7 @@ function mdLinkTarget(t, href) {
 }
 async function renderMdPreview(force) {
   const t = state.active;
-  if (!t || t.type !== 'md' || t.viewMode === 'editor') return;
+  if (!t || t.type !== 'md' || (t.viewMode !== 'split' && t.viewMode !== 'preview')) return;
   const box = $('#mdPreview');
   const text = t.model.getValue();
   if (!force && box._src === text && box._tab === t.id && box._theme === settings.theme) return;
@@ -251,7 +254,7 @@ function toggleConsole(force) {
   web.consoleOpen = force != null ? force : !web.consoleOpen;
   LS.set('wpConsole', web.consoleOpen);
   const t = state.active;
-  if (web.consoleOpen && t && previewKind(t) === 'web' && t.viewMode === 'editor') setViewMode('split');
+  if (web.consoleOpen && t && previewKind(t) === 'web' && (t.viewMode === 'editor' || t.viewMode === 'design')) setViewMode('split');
   applyConsoleVisibility();
   if (web.consoleOpen) setTimeout(() => { const i = $('#wpcInput'); if (i && !$('#webPreview').hidden) i.focus(); }, 30);
 }
@@ -259,7 +262,7 @@ function setPreviewWidth(w) {
   web.width = w; LS.set('wpWidth', w);
   applyPreviewWidth();
   const t = state.active;
-  if (t && previewKind(t) === 'web' && t.viewMode === 'editor') setViewMode('split');
+  if (t && previewKind(t) === 'web' && (t.viewMode === 'editor' || t.viewMode === 'design')) setViewMode('split');
 }
 function applyPreviewWidth() {
   const st = $('#wpStage'), fr = $('#wpFrame');
@@ -329,7 +332,7 @@ const noIo = { readText: async () => null, readBytes: async () => null };
 async function renderWebPreview(force) {
   const t = state.active;
   const wp = $('#webPreview');
-  if (!t || previewKind(t) !== 'web' || t.viewMode === 'editor' || wp.hidden) return;
+  if (!t || previewKind(t) !== 'web' || t.viewMode === 'editor' || t.viewMode === 'design' || wp.hidden) return;
   const build = ++web.building;
   const empty = $('#wpEmpty'), frame = $('#wpFrame'), pageBtn = $('#wpPage');
   // режим «выполнить скрипт отдельно»
@@ -373,7 +376,7 @@ function webOnContentChange(tab) {
   const related = (tab === web.pageTab) || (tab.path && web.deps.has(tab.path)) || (tab.type === 'js' && web.script === tab.id);
   if (related) web.fresh = false;
   const t = state.active;
-  if (!t || previewKind(t) !== 'web' || t.viewMode === 'editor' || $('#webPreview').hidden) return;
+  if (!t || previewKind(t) !== 'web' || t.viewMode === 'editor' || t.viewMode === 'design' || $('#webPreview').hidden) return;
   if (!related && !(tab === t && tab.type === 'html')) return;
   web.fresh = false;
   if (settings.webAutoRefresh) webRenderSoon();
@@ -394,7 +397,7 @@ function jsRunStandalone(t) {
   if (!t || t.type !== 'js') return;
   web.script = t.id;
   if (!web.consoleOpen) { web.consoleOpen = true; LS.set('wpConsole', true); }
-  if (t.viewMode === 'editor') { t.viewMode = 'split'; applyViewLayout(); }
+  if (t.viewMode !== 'split') { t.viewMode = 'split'; applyViewLayout(); }
   applyConsoleVisibility();
   renderWebPreview(true);
 }
