@@ -10,6 +10,7 @@ const DEFAULT_SETTINGS = {
   jsonIndent: '2', mdMode: 'split', webMode: 'split', webAutoRefresh: true, emmet: true,
   vbaEncoding: 'windows-1251', defaultEol: 'LF',
   sidebar: true, rightPanel: true, rightTab: 'outline', sidebarW: 260, rightW: 320, mdSplit: 0.5, treeFilter: 'all', consoleH: 180,
+  syntaxDark: 'cp-dark', syntaxLight: 'cp-light', syntaxClassic: 'npp', syntaxCustom: {}, syntaxThemes: [], lineHeight: 0, fontLigatures: false, bracketColors: true,
 };
 let settings = Object.assign({}, DEFAULT_SETTINGS, LS.get('settings', {}));
 function saveSettings() { LS.set('settings', settings); }

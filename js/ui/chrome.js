@@ -32,10 +32,8 @@ cmd('webRun', 'Обновить просмотр / выполнить', () => { 
 function applyTheme(theme) {
   settings.theme = theme || settings.theme; saveSettings();
   document.documentElement.dataset.theme = settings.theme;
-  if (window.monaco) monaco.editor.setTheme('cp-' + settings.theme);
+  if (window.monaco) syntaxApply();
   const dark = settings.theme === 'dark';
-  const hl = $('#hljsLight'), hd = $('#hljsDark');
-  if (hl) hl.disabled = dark; if (hd) hd.disabled = !dark;
   const tb = $('#btnTheme'); if (tb) tb.innerHTML = icon(dark ? 'sun' : 'moon');
   if (state.active && state.active.type === 'md' && state.active.viewMode !== 'editor') renderMdPreview(true);
 }
@@ -45,7 +43,9 @@ function applyEditorOptions() {
     fontSize: settings.fontSize, fontFamily: settings.fontFamily, wordWrap: settings.wordWrap ? 'on' : 'off',
     minimap: { enabled: settings.minimap }, renderWhitespace: settings.whitespace ? 'all' : 'selection',
     stickyScroll: { enabled: settings.stickyScroll },
+    lineHeight: settings.lineHeight || 0, fontLigatures: !!settings.fontLigatures,
   });
+  syntaxBrackets();
   renderToolbarState();
 }
 
@@ -114,6 +114,7 @@ const MENUS = {
     mi('themeDark', { checked: settings.theme === 'dark', label: 'Тёмная' }),
     mi('themeLight', { checked: settings.theme === 'light', label: 'Светлая' }),
     mi('themeClassic', { checked: settings.theme === 'classic', label: 'Классическая (Notepad++)' }),
+    mi('syntaxPick', { icon: 'wand' }), mi('syntaxStyles', { icon: 'settings' }), mi('syntaxInspect', { icon: 'help' }),
   ],
   'Проект': () => [
     mi('newProject', { icon: 'plus' }),

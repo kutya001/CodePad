@@ -168,38 +168,10 @@ const VBA_SNIPPETS = [
   { name: 'Option Explicit', prefix: 'opt', body: 'Option Explicit\n' },
 ];
 
-/* ---------- Регистрация языка VBA и тем ---------- */
+/* ---------- Регистрация языков и тем ---------- */
 function registerLanguages() {
   monaco.languages.register({ id: 'vba', extensions: ['.bas', '.cls', '.frm', '.vba', '.vbs'], aliases: ['VBA', 'vba'] });
-  monaco.languages.setMonarchTokensProvider('vba', {
-    ignoreCase: true,
-    keywords: VBA_KEYWORDS, types: VBA_TYPES, builtins: VBA_BUILTINS, constants: VBA_CONSTANTS,
-    tokenizer: {
-      root: [
-        [/Attribute\s+[\w.]*VB_\w+.*$/, 'meta'],
-        [/VERSION\s+[\d.]+(\s+CLASS)?\s*$/, 'meta'],
-        [/'.*$/, 'comment'],
-        [/\bRem\b.*$/, 'comment'],
-        [/"/, 'string', '@string'],
-        [/#\d{1,2}\/\d{1,2}\/\d{2,4}(\s+\d{1,2}:\d{2}(:\d{2})?(\s*[AP]M)?)?#/, 'number.date'],
-        [/#(If|ElseIf|Else|End\s+If|Const)\b/, 'keyword.directive'],
-        [/&H[0-9A-Fa-f]+&?/, 'number.hex'],
-        [/\d*\.\d+([eE][-+]?\d+)?[!#@]?/, 'number.float'],
-        [/\d+[%&!#@^]?/, 'number'],
-        [/[A-Za-z_][\w]*:(?=\s*('.*)?$)/, 'label'],
-        [/[A-Za-zА-Яа-яЁё_][\wА-Яа-яЁё]*[$%&!#@]?/, { cases: { '@keywords': 'keyword', '@types': 'type', '@builtins': 'predefined', '@constants': 'constant', '@default': 'identifier' } }],
-        [/[()]/, '@brackets'],
-        [/[<>=+\-*\/\\^&]+/, 'operator'],
-        [/[,.:;]/, 'delimiter'],
-        [/\s+/, 'white'],
-      ],
-      string: [
-        [/[^"]+/, 'string'],
-        [/""/, 'string.escape'],
-        [/"/, 'string', '@pop'],
-      ],
-    },
-  });
+  syntaxRegister(); // разборщики языков — js/lang/syntax-grammar.js
   monaco.languages.setLanguageConfiguration('vba', {
     comments: { lineComment: "'" },
     brackets: [['(', ')']],
@@ -212,115 +184,6 @@ function registerLanguages() {
     },
   });
 
-  // Тёмная
-  monaco.editor.defineTheme('cp-dark', {
-    base: 'vs-dark', inherit: true,
-    rules: [
-      { token: 'keyword', foreground: '569CD6', fontStyle: 'bold' },
-      { token: 'keyword.directive', foreground: 'C586C0' },
-      { token: 'predefined', foreground: 'D7A0F5' },
-      { token: 'type', foreground: '4EC9B0' },
-      { token: 'string', foreground: 'CE9178' },
-      { token: 'string.escape', foreground: 'D7BA7D' },
-      { token: 'string.key.json', foreground: '9CDCFE' },
-      { token: 'string.value.json', foreground: 'CE9178' },
-      { token: 'keyword.json', foreground: '569CD6' },
-      { token: 'number', foreground: 'B5CEA8' },
-      { token: 'comment', foreground: '6A9955', fontStyle: 'italic' },
-      { token: 'operator', foreground: 'A9B1BD' },
-      { token: 'constant', foreground: '4FC1FF' },
-      { token: 'meta', foreground: '7F848E', fontStyle: 'italic' },
-      { token: 'label', foreground: 'DCDCAA' },
-      { token: 'tag', foreground: '569CD6' },
-      { token: 'metatag', foreground: '569CD6' },
-      { token: 'attribute.name', foreground: '9CDCFE' },
-      { token: 'attribute.value', foreground: 'CE9178' },
-      { token: 'attribute.value.unit', foreground: 'B5CEA8' },
-      { token: 'strong', fontStyle: 'bold' },
-      { token: 'emphasis', fontStyle: 'italic' },
-    ],
-    colors: {
-      'editor.background': '#181a1f', 'editorGutter.background': '#181a1f', 'minimap.background': '#181a1f',
-      'editor.lineHighlightBackground': '#22262e', 'editor.lineHighlightBorder': '#22262e',
-      'editorLineNumber.foreground': '#4b5263', 'editorLineNumber.activeForeground': '#b3bac6',
-      'editor.selectionBackground': '#2c4a78', 'editor.inactiveSelectionBackground': '#2a3a55',
-      'editorIndentGuide.background1': '#2a2f38', 'editorIndentGuide.activeBackground1': '#465063',
-      'editorWidget.background': '#20232a', 'editorWidget.border': '#323844',
-      'editorSuggestWidget.background': '#20232a', 'editorSuggestWidget.selectedBackground': '#2c3a52',
-      'scrollbarSlider.background': '#ffffff1c', 'scrollbarSlider.hoverBackground': '#ffffff2e',
-      'editorBracketMatch.background': '#3a4a6a', 'editorBracketMatch.border': '#5a7ab8',
-      'editor.wordHighlightBackground': '#3a4a5e80', 'editor.selectionHighlightBackground': '#3a4a5e80',
-      'editorStickyScroll.background': '#1c1f25',
-    },
-  });
-  // Светлая
-  monaco.editor.defineTheme('cp-light', {
-    base: 'vs', inherit: true,
-    rules: [
-      { token: 'keyword', foreground: '0033CC', fontStyle: 'bold' },
-      { token: 'keyword.directive', foreground: 'AF00DB' },
-      { token: 'predefined', foreground: 'B4009E' },
-      { token: 'type', foreground: '267F99' },
-      { token: 'string', foreground: 'A31515' },
-      { token: 'string.escape', foreground: 'EE0000' },
-      { token: 'string.key.json', foreground: '0451A5' },
-      { token: 'string.value.json', foreground: 'A31515' },
-      { token: 'keyword.json', foreground: '0033CC' },
-      { token: 'number', foreground: '098658' },
-      { token: 'comment', foreground: '008000', fontStyle: 'italic' },
-      { token: 'operator', foreground: '555555' },
-      { token: 'constant', foreground: '0070C1' },
-      { token: 'meta', foreground: '8A8A8A', fontStyle: 'italic' },
-      { token: 'label', foreground: '795E26' },
-      { token: 'tag', foreground: '800000' },
-      { token: 'metatag', foreground: '800000' },
-      { token: 'attribute.name', foreground: 'E50000' },
-      { token: 'attribute.value', foreground: '0000FF' },
-      { token: 'strong', fontStyle: 'bold' },
-      { token: 'emphasis', fontStyle: 'italic' },
-    ],
-    colors: {
-      'editor.background': '#ffffff', 'editor.lineHighlightBackground': '#f3f6fb', 'editor.lineHighlightBorder': '#f3f6fb',
-      'editorLineNumber.foreground': '#a0a7b4', 'editorLineNumber.activeForeground': '#3a4150',
-      'editor.selectionBackground': '#cfe0fb', 'editorIndentGuide.background1': '#eceef2',
-      'editorStickyScroll.background': '#fbfcfd',
-    },
-  });
-  // Классика (в духе Notepad++)
-  monaco.editor.defineTheme('cp-classic', {
-    base: 'vs', inherit: true,
-    rules: [
-      { token: 'keyword', foreground: '0000FF', fontStyle: 'bold' },
-      { token: 'keyword.directive', foreground: '804000' },
-      { token: 'predefined', foreground: 'FF00FF' },
-      { token: 'type', foreground: '8000FF' },
-      { token: 'string', foreground: '808080' },
-      { token: 'string.escape', foreground: '808080', fontStyle: 'bold' },
-      { token: 'string.key.json', foreground: '000080', fontStyle: 'bold' },
-      { token: 'string.value.json', foreground: '808080' },
-      { token: 'keyword.json', foreground: '0000FF', fontStyle: 'bold' },
-      { token: 'number', foreground: 'FF8000' },
-      { token: 'comment', foreground: '008000' },
-      { token: 'operator', foreground: '000080', fontStyle: 'bold' },
-      { token: 'delimiter', foreground: '000080', fontStyle: 'bold' },
-      { token: 'constant', foreground: '8000FF' },
-      { token: 'meta', foreground: '808080', fontStyle: 'italic' },
-      { token: 'label', foreground: 'FF8000', fontStyle: 'bold' },
-      { token: 'tag', foreground: '0000FF' },
-      { token: 'metatag', foreground: '0000FF' },
-      { token: 'attribute.name', foreground: 'FF0000' },
-      { token: 'attribute.value', foreground: '8000FF', fontStyle: 'bold' },
-      { token: 'strong', fontStyle: 'bold' },
-      { token: 'emphasis', fontStyle: 'italic' },
-    ],
-    colors: {
-      'editor.background': '#ffffff', 'editorGutter.background': '#e4e4e4',
-      'editor.lineHighlightBackground': '#e8e8ff', 'editor.lineHighlightBorder': '#e8e8ff',
-      'editorLineNumber.foreground': '#808080', 'editorLineNumber.activeForeground': '#000000',
-      'editor.selectionBackground': '#c0c0c0', 'editor.inactiveSelectionBackground': '#d8d8d8',
-      'editorBracketMatch.background': '#a4ffff', 'editorBracketMatch.border': '#ff0000',
-      'editor.wordHighlightBackground': '#00ff0040', 'editor.selectionHighlightBackground': '#00ff0040',
-      'editorIndentGuide.background1': '#dcdcdc', 'editorStickyScroll.background': '#f4f4f4',
-    },
-  });
+  // темы: cp-dark, cp-light, cp-classic — для трёх видов приложения
+  for (const app of Object.keys(SYNTAX_SETTING)) monaco.editor.defineTheme('cp-' + app, syntaxMonacoTheme(syntaxCurrent(app)).data);
 }

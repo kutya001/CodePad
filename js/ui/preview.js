@@ -60,7 +60,7 @@ async function renderMdPreview(force) {
   for (const code of frag.querySelectorAll('pre > code')) {
     const lang = (/language-([\w+#-]+)/.exec(code.className) || [])[1];
     if (lang === 'mermaid') { const d = document.createElement('div'); d.className = 'mermaid'; d.textContent = code.textContent; code.parentNode.replaceWith(d); mermaids.push(d); continue; }
-    if (window.hljs) { try { if (lang && hljs.getLanguage(lang)) hljs.highlightElement(code); else code.classList.add('hljs'); } catch { } }
+    syntaxPaintCode(code, lang);
   }
   let body = box.querySelector('.md-body');
   if (!body) { body = el('div', { class: 'md-body' }); box.append(body); }
@@ -171,7 +171,7 @@ async function mdExport(print) {
   tpl.innerHTML = mdRender(t.model.getValue());
   const slug = mdSlugger();
   for (const h of tpl.content.querySelectorAll('h1,h2,h3,h4,h5,h6')) if (!h.id) h.id = slug(h.textContent);
-  for (const code of tpl.content.querySelectorAll('pre > code')) { const lang = (/language-([\w+#-]+)/.exec(code.className) || [])[1]; if (window.hljs && lang && hljs.getLanguage(lang)) try { hljs.highlightElement(code); } catch { } }
+  for (const code of tpl.content.querySelectorAll('pre > code')) { const lang = (/language-([\w+#-]+)/.exec(code.className) || [])[1]; syntaxPaintCode(code, lang); }
   for (const img of tpl.content.querySelectorAll('img[src]')) {
     const src = img.getAttribute('src');
     if (!isRelUrl(src) || !t.path || !state.project) continue;
@@ -180,7 +180,7 @@ async function mdExport(print) {
   }
   const wrap = document.createElement('div'); wrap.append(tpl.content);
   const title = (mdHeadings(t.model.getValue())[0] || {}).text || stemOf(t.name);
-  const hl = `<link rel="stylesheet" href="${CDN}@highlightjs/cdn-assets@11.9.0/styles/github.min.css">`;
+  const hl = `<style>${syntaxExportCss(wrap.innerHTML)}</style>`;
   const html = `<!DOCTYPE html>\n<html lang="ru">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>${escHtml(title)}</title>\n${hl}\n<style>${MD_EXPORT_CSS}</style>\n</head>\n<body>\n<article class="markdown-body">\n${wrap.innerHTML}\n</article>\n</body>\n</html>\n`;
   if (print) {
     const w = window.open('', '_blank');
