@@ -30,67 +30,89 @@ function applyViewLayout() {
 
 /* =================== Markdown =================== */
 let mdScrollLock = 0;
-function mdLinkTarget(t, href) {
-  if (!t.path || !state.project) return null;
-  return resolveUrl(t.path, href);
-}
 async function renderMdPreview(force) {
   const t = state.active;
   if (!t || t.type !== 'md' || (t.viewMode !== 'split' && t.viewMode !== 'preview')) return;
   const box = $('#mdPreview');
-  const text = t.model.getValue();
-  if (!force && box._src === text && box._tab === t.id && box._theme === settings.theme) return;
+  const ver = t.model.getVersionId();
+  if (!force && box._ver === ver && box._tab === t.id && box._theme === settings.theme) return;
+  const same = box._tab === t.id && box._theme === settings.theme;
   const keepTop = box._tab === t.id ? box.scrollTop : 0;
-  box._src = text; box._tab = t.id; box._theme = settings.theme;
-  const tpl = document.createElement('template');
-  tpl.innerHTML = mdRender(text);
-  const frag = tpl.content;
-  // заголовкам — id для ссылок вида #раздел
-  const slug = mdSlugger();
-  for (const h of frag.querySelectorAll('h1,h2,h3,h4,h5,h6')) if (!h.id) h.id = slug(h.textContent);
-  // относительные картинки — грузим из проекта
-  for (const img of frag.querySelectorAll('img[src]')) {
-    const src = img.getAttribute('src');
-    if (isRelUrl(src)) { img.dataset.src = src; img.removeAttribute('src'); }
-  }
-  // чек-листы — кликабельные
-  for (const cb of frag.querySelectorAll('input[type=checkbox]')) cb.removeAttribute('disabled');
-  // подсветка кода и Mermaid
-  const mermaids = [];
-  for (const code of frag.querySelectorAll('pre > code')) {
-    const lang = (/language-([\w+#-]+)/.exec(code.className) || [])[1];
-    if (lang === 'mermaid') { const d = document.createElement('div'); d.className = 'mermaid'; d.textContent = code.textContent; code.parentNode.replaceWith(d); mermaids.push(d); continue; }
-    if (window.hljs) { try { if (lang && hljs.getLanguage(lang)) hljs.highlightElement(code); else code.classList.add('hljs'); } catch { } }
-  }
+  box._ver = ver; box._tab = t.id; box._theme = settings.theme;
   let body = box.querySelector('.md-body');
   if (!body) { body = el('div', { class: 'md-body' }); box.append(body); }
-  body.innerHTML = '';
-  body.append(frag);
-  if (!text.trim()) body.append(el('p', { class: 'md-error', style: { color: 'var(--muted)' }, text: 'Документ пуст — начните писать слева, просмотр обновляется сразу.' }));
-  box.scrollTop = keepTop;
+  if (!window.marked) { body.innerHTML = mdRender(''); return; }
+  const text = t.model.getValue();
+  // блоки, текст которых не изменился, остаются на месте — не мигают картинки и схемы, не прыгает прокрутка
+  const pool = new Map();
+  if (same) for (const n of $$('.md-blk', body)) { const k = n._key; if (k != null) { if (!pool.has(k)) pool.set(k, []); pool.get(k).push(n); } }
+  const blocks = mdRenderBlocks(text), fresh = [];
+  const nodes = blocks.map(b => { const old = pool.get(b.key); if (old && old.length) return old.shift(); fresh.push(b); return null; });
+  const made = mdMakeBlocks(fresh);
+  const mermaids = [];
+  let k = 0, cur = body.firstChild;
+  for (const list of pool.values()) for (const n of list) { if (n === cur) cur = cur.nextSibling; n.remove(); }
+  if (!same) { body.innerHTML = ''; cur = null; }
+  blocks.forEach((b, i) => {
+    const n = nodes[i] || made[k++];
+    if (!nodes[i]) { n._key = b.key; mermaids.push(...mdHydrate(n)); }
+    if (n.dataset.line !== String(b.line)) n.dataset.line = b.line;
+    if (n === cur) cur = cur.nextSibling; else body.insertBefore(n, cur);
+  });
+  while (cur) { const x = cur.nextSibling; cur.remove(); cur = x; }
+  // заголовкам — id для ссылок вида #раздел
+  const slug = mdSlugger();
+  for (const h of $$('h1,h2,h3,h4,h5,h6', body)) { const a = h.lastElementChild && h.lastElementChild.classList.contains('md-anchor') ? h.lastElementChild : null; h.id = slug(a ? h.textContent.slice(0, -1) : h.textContent); }
+  if (!text.trim()) body.append(el('p', { class: 'md-error', style: { color: 'var(--muted)' }, text: t.viewMode === 'split' ? 'Документ пуст — начните писать слева, просмотр обновляется сразу.' : 'Документ пуст. Чтобы писать, включите режим «Живой» или «Код».' }));
+  if (!same || fresh.length) box.scrollTop = keepTop;
   resolveMdImages(body, t);
   if (mermaids.length) renderMermaid(mermaids);
+  mdBacklinksSoon();
 }
-const mdPreviewSoon = debounce(() => renderMdPreview(false), 200);
+/** HTML блоков → узлы .md-blk; чистка одним проходом, а при неровной разметке в тексте — поблочно */
+function mdMakeBlocks(blocks) {
+  if (!blocks.length) return [];
+  const tpl = document.createElement('template');
+  const wrap = b => `<div class="md-blk">${b.html()}</div>`;
+  const htmls = blocks.map(wrap);
+  tpl.innerHTML = mdClean(htmls.join(''));
+  const kids = [...tpl.content.childNodes];
+  if (kids.length === blocks.length && kids.every(n => n.nodeType === 1 && n.className === 'md-blk')) return kids;
+  return htmls.map(h => { const d = el('div', { class: 'md-blk' }), x = document.createElement('template'); x.innerHTML = mdClean(h); const f = x.content.firstElementChild; if (f && f.className === 'md-blk' && x.content.childNodes.length === 1) return f; d.append(x.content); return d; });
+}
+const mdBacklinksSoon = debounce(async () => {
+  const t = state.active, box = $('#mdPreview');
+  if (!t || t.type !== 'md' || t.viewMode !== 'preview' || !t.path || !state.project || t.projectId !== state.project.id) { const o = $('.md-backlinks', box); if (o) o.remove(); return; }
+  const list = await mdBacklinks(t.path);
+  const old = $('.md-backlinks', box); if (old) old.remove();
+  if (t !== state.active || !list.length || !box.querySelector('.md-body')) return;
+  box.querySelector('.md-body').after(el('div', { class: 'md-backlinks' }, el('div', { class: 'md-backlinks-h', text: `Ссылаются на эту заметку: ${list.length}` }),
+    ...list.slice(0, 30).map(x => el('button', { type: 'button', onclick: async () => { const n = await openFileByPath(x.path); if (n && n.type === 'md') mdGoLine(n, x.line); } }, el('b', { text: x.path }), el('span', { text: x.text.slice(0, 160) })))));
+}, 700);
+const mdPreviewSoon = debounce(() => renderMdPreview(false), 120);
 async function resolveMdImages(root, t) {
-  for (const img of root.querySelectorAll('img[data-src]')) {
-    const path = t.path && state.project ? resolveUrl(t.path, img.dataset.src) : null;
-    if (!path) { img.classList.add('broken'); img.title = 'Картинка с относительным путём видна, когда файл открыт из проекта: ' + img.dataset.src; continue; }
+  for (const img of root.querySelectorAll('img[data-src]:not([src])')) {
+    let path = state.project ? resolveUrl(t.path || '', img.dataset.src) : null;
+    if (!path) { mdBrokenImage(img, 'Картинка с относительным путём видна, когда файл открыт из проекта: ' + img.dataset.src); continue; }
+    // ![[картинка.png]] ищется по имени во всём проекте
+    if (img.classList.contains('md-embed') && !imgUrlCache.has(path) && !(await projectFileExists(path))) path = await mdFindNote(decodeURIComponent(img.dataset.src), t.path) || path;
     let url = imgUrlCache.get(path);
     if (!url) {
       const bytes = await readProjectBytes(path);
-      if (!bytes) { img.classList.add('broken'); img.title = 'Файл не найден: ' + path; continue; }
+      if (!bytes) { mdBrokenImage(img, 'Файл не найден: ' + path); continue; }
       url = URL.createObjectURL(new Blob([bytes], { type: mimeOf(path) }));
       imgUrlCache.set(path, url);
     }
+    img.classList.remove('broken');
     img.src = url;
   }
 }
+function mdBrokenImage(img, why) { img.classList.add('broken'); img.title = why; if (!img.alt) img.alt = decodeURIComponent(img.dataset.src); }
 let mermaidMod = null;
-async function renderMermaid(nodes) {
+async function renderMermaid(nodes, theme) {
   try {
     if (!mermaidMod) mermaidMod = (await import(MERMAID_URL)).default;
-    mermaidMod.initialize({ startOnLoad: false, theme: settings.theme === 'dark' ? 'dark' : 'default', securityLevel: 'strict' });
+    mermaidMod.initialize({ startOnLoad: false, theme: theme || (settings.theme === 'dark' ? 'dark' : 'default'), securityLevel: 'strict' });
     for (const n of nodes) {
       try { const { svg } = await mermaidMod.render('mm' + uid(), n.textContent); n.innerHTML = svg; }
       catch (e) { n.replaceWith(el('pre', { class: 'md-error', text: 'Ошибка в диаграмме Mermaid: ' + (e.message || e) })); }
@@ -102,32 +124,51 @@ function mdOnPreviewClick(e) {
   if (!t || t.type !== 'md') return;
   const cb = e.target.closest('input[type=checkbox]');
   if (cb) { toggleMdCheckbox(t, cb); return; }
+  const copy = e.target.closest('.md-copy');
+  if (copy) { mdCopyCode(copy); return; }
+  const anchor = e.target.closest('.md-anchor');
+  if (anchor) { e.preventDefault(); const h = anchor.parentNode; copyText(`[${h.textContent.slice(0, -1)}](#${h.id})`).then(() => toast('Ссылка на раздел скопирована', 'ok', 1500)); return; }
   const a = e.target.closest('a[href]');
-  if (!a) return;
-  const href = a.getAttribute('href');
-  e.preventDefault();
-  if (href.startsWith('#')) { const target = document.getElementById(decodeURIComponent(href.slice(1))); if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
-  if (!isRelUrl(href)) { window.open(href, '_blank', 'noopener'); return; }
-  const p = mdLinkTarget(t, href);
-  if (p) openFileByPath(p); else toast('Относительные ссылки работают, когда файл открыт из проекта', 'info');
+  if (a) {
+    e.preventDefault();
+    const href = a.getAttribute('href');
+    if (a.dataset.wiki) { mdFollow(t, { kind: 'wiki', target: a.dataset.wiki }); return; }
+    if (href.startsWith('#')) {
+      const id = href.slice(1); let dec = id; try { dec = decodeURIComponent(id); } catch { }
+      const target = [...$('#mdPreview').querySelectorAll('[id]')].find(n => n.id === id || n.id === dec);
+      if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      return;
+    }
+    mdFollow(t, { kind: 'url', target: href });
+    return;
+  }
+  const tag = e.target.closest('.md-tag[data-tag]');
+  if (tag && state.project) { mdSearchTag(tag.dataset.tag); return; }
+  const img = e.target.closest('img');
+  if (img && img.src && !img.classList.contains('broken')) mdZoomImage(img.src, img.alt);
+}
+/** Щелчок по #тегу — поиск по файлам проекта */
+function mdSearchTag(tag) { runCmd('findInFiles'); $('#fifQuery').value = '#' + tag; $('#fifGo').click(); }
+/** Двойной щелчок в просмотре — править этот блок: в «Просмотре» открывается «Живой» режим, рядом с кодом — строка в редакторе */
+function mdOnPreviewDblClick(e) {
+  const t = state.active, blk = e.target.closest('.md-blk');
+  if (!t || t.type !== 'md' || !blk || e.target.closest('a,input,button,summary,img')) return;
+  const line = +blk.dataset.line;
+  getSelection().removeAllRanges();
+  if (t.viewMode === 'split') { revealLine(line); return; }
+  setViewMode('live');
+  mdLiveEditLine(line);
 }
 function toggleMdCheckbox(t, cb) {
   const blk = cb.closest('.md-blk');
   if (!blk) return;
-  const all = [...blk.querySelectorAll('input[type=checkbox]')];
-  const k = all.indexOf(cb);
-  const m = t.model;
-  let n = -1;
-  for (let ln = +blk.dataset.line; ln <= m.getLineCount(); ln++) {
-    const s = m.getLineContent(ln);
-    const mm = /^(\s*(?:[-*+]|\d+[.)])\s+\[)([ xX])\]/.exec(s);
-    if (!mm) continue;
-    if (++n === k) {
-      const col = mm[1].length + 1;
-      m.pushEditOperations([], [{ range: new monaco.Range(ln, col, ln, col + 1), text: mm[2] === ' ' ? 'x' : ' ' }], () => null);
-      return;
-    }
-  }
+  const k = [...blk.querySelectorAll('input[type=checkbox]')].indexOf(cb);
+  const p = mdTaskAt(t.model.getLinesContent(), +blk.dataset.line - 1, k);
+  if (!p) return;
+  const [l, c] = p, on = t.model.getLineContent(l + 1)[c] !== ' ';
+  t.model.pushStackElement();
+  t.model.pushEditOperations([], [{ range: new monaco.Range(l + 1, c + 1, l + 1, c + 2), text: on ? ' ' : 'x' }], () => null);
+  t.model.pushStackElement();
 }
 /** Синхронная прокрутка: редактор → просмотр */
 function syncPreviewFromEditor() {
@@ -171,11 +212,19 @@ async function mdExport(print) {
   tpl.innerHTML = mdRender(t.model.getValue());
   const slug = mdSlugger();
   for (const h of tpl.content.querySelectorAll('h1,h2,h3,h4,h5,h6')) if (!h.id) h.id = slug(h.textContent);
-  for (const code of tpl.content.querySelectorAll('pre > code')) { const lang = (/language-([\w+#-]+)/.exec(code.className) || [])[1]; if (window.hljs && lang && hljs.getLanguage(lang)) try { hljs.highlightElement(code); } catch { } }
+  const mermaids = mdHydrate(tpl.content, { exp: true });
+  await mdMath(tpl.content, true);
+  if (mermaids.length) { const tmp = el('div', { style: { position: 'absolute', left: '-9999px' } }); document.body.append(tmp); await renderMermaid(mermaids, 'default'); tmp.remove(); }
+  for (const a of tpl.content.querySelectorAll('a[data-wiki]')) { // заметка → обычная ссылка на файл
+    const [n, sec] = a.dataset.wiki.split('#'), p = n && state.project ? await mdFindNote(n, t.path) : null;
+    a.setAttribute('href', (n ? (p ? encodeURI(mdRelPath(t.path, p)) : encodeURI(n) + '.md') : '') + (sec ? '#' + mdSlugger()(sec) : ''));
+  }
   for (const img of tpl.content.querySelectorAll('img[src]')) {
     const src = img.getAttribute('src');
-    if (!isRelUrl(src) || !t.path || !state.project) continue;
-    const p = resolveUrl(t.path, src), bytes = await readProjectBytes(p);
+    if (!isRelUrl(src) || !state.project) continue;
+    let p = resolveUrl(t.path || '', src);
+    if (img.classList.contains('md-embed') && !(await projectFileExists(p))) p = await mdFindNote(decodeURIComponent(src), t.path) || p;
+    const bytes = await readProjectBytes(p);
     if (bytes) img.setAttribute('src', 'data:' + mimeOf(p) + ';base64,' + bytesToBase64(bytes));
   }
   const wrap = document.createElement('div'); wrap.append(tpl.content);

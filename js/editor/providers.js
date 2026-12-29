@@ -219,6 +219,8 @@ function setupEditorEvents() {
   const md = $('#mdPreview');
   md.addEventListener('scroll', () => syncEditorFromPreview(), { passive: true });
   md.addEventListener('click', mdOnPreviewClick);
+  md.addEventListener('dblclick', mdOnPreviewDblClick);
+  mdCodeInit();
   let markerSig = '';
   const markersSoon = debounce(() => {
     const t = state.active;

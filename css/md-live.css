@@ -1,3 +1,139 @@
 /* ============================================================
-   «Живой» режим Markdown
+   «Живой» режим Markdown: оформленный документ, в котором блок под
+   курсором превращается в поле правки. Главное правило: у поля и у
+   оформленного блока одинаковые шрифт, высота строк и отступы, поэтому
+   текст не прыгает. Отступы между блоками — только на .ml-blk.
    ============================================================ */
+/* начертание без жирного и курсива: браузер наклоняет буквы сам, ширина строк не меняется */
+@font-face { font-family: MdLive; src: local('Segoe UI'), local('Roboto'), local('Helvetica Neue'), local('Arial'); font-weight: 100 900; font-style: normal; }
+#mdLive { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; background: var(--editor-bg); position: relative; }
+.ml-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden; position: relative; outline: none; overflow-anchor: none; display: flex; flex-direction: column; }
+.ml-doc.md-body { width: 100%; box-sizing: border-box; padding-bottom: 0; flex: none; cursor: text; }
+.ml-tail { flex: 1 0 40vh; cursor: text; }
+
+/* ---------- Блоки ---------- */
+.ml-blk { padding-top: .85em; padding-left: calc(var(--lvl, 0) * 1.7em); position: relative; }
+.ml-blk:first-child { padding-top: 0; }
+.ml-blk.ml-t-item.ml-tight, .ml-blk.ml-t-footdef.ml-tight, .ml-blk.ml-t-linkdef.ml-tight { padding-top: .18em; }
+.ml-blk.ml-tight { padding-top: .35em; }
+.ml-blk.ml-t-blank { padding-top: .5em; }
+.ml-blk.ml-t-blank + .ml-t-blank { padding-top: 0; }
+.ml-blk.ml-t-head { padding-top: 1.35em; }
+.ml-blk.ml-t-head:first-child { padding-top: 0; }
+.ml-blk > :is(p, ul, ol, blockquote, table, pre, h1, h2, h3, h4, h5, h6, hr, .md-pre, .md-callout, .mermaid, .md-props, .md-math-d), .ml-blk .md-pre > pre { margin: 0; }
+.ml-blk blockquote > :last-child, .ml-blk .md-callout-body > :last-child { margin-bottom: 0; }
+.ml-blk > :is(h1, h2), .ml-blk:is(.ml-h1, .ml-h2) > .ml-field { padding-bottom: .25em; border-bottom: 1px solid var(--md-border); }
+.ml-blk > hr { padding: .5em 0; border: 0; background: linear-gradient(var(--md-border), var(--md-border)) center / 100% 2px no-repeat; height: 2px; box-sizing: content-box; }
+.ml-t-hr:hover > hr { background-image: linear-gradient(var(--accent), var(--accent)); }
+.ml-empty { min-height: 1.7em; }
+.ml-ghost { color: var(--muted); font: .82em/1.6 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; opacity: .75; }
+.ml-hint { color: var(--muted); opacity: .6; }
+.ml-blk a[href] { cursor: text; }
+.ml-blk .md-tag, .ml-blk img, .ml-blk .mermaid { cursor: text; }
+.ml-blk img { vertical-align: top; }
+.ml-li { position: relative; padding-left: 1.7em; }
+.ml-mark { position: absolute; left: 0; width: 1.45em; text-align: right; color: var(--muted); user-select: none; white-space: nowrap; }
+.ml-mark:not(.ml-num) { width: 1.7em; height: 1.7em; display: inline-flex; align-items: center; justify-content: center; }
+.ml-mark.ml-num { direction: rtl; unicode-bidi: plaintext; font-variant-numeric: tabular-nums; }
+.ml-dot { width: .36em; height: .36em; border-radius: 50%; background: var(--c-md); }
+.ml-mark input[type=checkbox] { width: 17px; height: 17px; margin: 0; accent-color: var(--c-md); cursor: pointer; }
+.ml-mark:has(input)::after { content: ''; position: absolute; inset: -4px -2px; pointer-events: none; }
+.ml-done > .ml-li-body { color: var(--muted); text-decoration: line-through; text-decoration-color: color-mix(in srgb, var(--muted) 60%, transparent); }
+.ml-foot { font-size: .92em; }
+.ml-t-html > :last-child { margin-bottom: 0; }
+.ml-flash { animation: ml-flash 1.2s ease-out; border-radius: 6px; }
+@keyframes ml-flash { 0%, 40% { background: var(--accent-soft); } 100% { background: transparent; } }
+.ml-hit { outline: 2px solid var(--warn); outline-offset: 3px; border-radius: 4px; }
+.ml-all .ml-blk { background: var(--accent-soft); }
+.ml-doc ::selection { background: color-mix(in srgb, var(--accent) 35%, transparent); }
+::highlight(ml-find) { background-color: color-mix(in srgb, var(--warn) 38%, transparent); }
+::highlight(ml-find-cur) { background-color: var(--warn); color: #000; }
+
+/* ---------- Поле правки ---------- */
+.ml-field { display: grid; position: relative; min-width: 0; }
+.ml-hl, .ml-ta { grid-area: 1 / 1; min-width: 0; box-sizing: border-box; margin: 0; border: 0; padding: 0; font: inherit; font-style: normal; letter-spacing: inherit; white-space: pre-wrap; overflow-wrap: break-word; word-break: normal; tab-size: 4; text-align: inherit; text-indent: inherit; font-kerning: normal; font-variant-ligatures: none; }
+.ml-hl { color: var(--text); pointer-events: auto; user-select: none; }
+.ml-ta { width: 100%; height: 100%; display: block; resize: none; overflow: hidden; outline: none; background: transparent; color: transparent; caret-color: var(--accent); border-radius: 0; appearance: none; -webkit-tap-highlight-color: transparent; }
+.ml-ta::placeholder { color: var(--muted); opacity: .75; }
+.ml-ta::selection { background: color-mix(in srgb, var(--accent) 32%, transparent); color: transparent; }
+.ml-ta::spelling-error { color: transparent; }
+.mh-b { -webkit-text-stroke: .034em currentColor; }
+.mh-i { color: color-mix(in srgb, var(--accent) 45%, var(--text)); }
+.ml-oblique .ml-t-para .ml-field, .ml-oblique .ml-t-item .ml-field, .ml-oblique .ml-t-quote .ml-field { font-family: MdLive, var(--font-ui); }
+.ml-oblique .mh-i { color: inherit; font-style: oblique 12deg; font-synthesis: style; }
+.mh-s { text-decoration: line-through; }
+.mh-h { background: color-mix(in srgb, var(--warn) 32%, transparent); border-radius: 3px; }
+.mh-c { background: var(--md-code-bg); color: var(--c-html); border-radius: 3px; box-shadow: 0 0 0 1px var(--md-code-bg); }
+.mh-l { color: var(--md-link); }
+.mh-u { color: var(--muted); text-decoration: underline; text-decoration-color: color-mix(in srgb, var(--muted) 40%, transparent); }
+.mh-t { color: var(--md-link); }
+.mh-m { color: var(--c-vba); }
+.mh-k { color: color-mix(in srgb, var(--muted) 80%, transparent); -webkit-text-stroke: 0; font-style: normal; }
+.mh-x { color: var(--muted); }
+.ml-t-head .ml-field { font-weight: 700; line-height: 1.3; }
+.ml-t-head .mh-b { -webkit-text-stroke: 0; }
+.ml-h1 .ml-field { font-size: 1.9em; } .ml-h2 .ml-field { font-size: 1.45em; } .ml-h3 .ml-field { font-size: 1.22em; } .ml-h4 .ml-field { font-size: 1.05em; } .ml-h5 .ml-field { font-size: 1em; } .ml-h6 .ml-field { font-size: 1em; }
+.ml-t-item .ml-field { margin-left: -64px; }
+.ml-t-item :is(.ml-hl, .ml-ta) { padding-left: calc(64px + 1.7em); text-indent: calc(-1 * var(--mark, 0px)); }
+.ml-t-quote:not(.ml-callout) > .ml-field { padding: .1em 1em; border-left: 4px solid var(--c-md); }
+.ml-t-quote > blockquote { padding: .1em 1em; }
+.ml-callout > .ml-field { padding: 10px 14px; border-left: 4px solid var(--co); border-radius: 6px; background: color-mix(in srgb, var(--co) 8%, transparent); }
+.ml-blk:is(.ml-t-fence, .ml-t-code, .ml-t-math, .ml-t-html, .ml-t-front, .ml-t-comment, .ml-t-table, .ml-t-linkdef) > .ml-field { font: 13px/1.55 var(--font-mono); background: var(--md-code-bg); border: 1px solid var(--accent); border-radius: 8px; padding: 6px 16px; }
+.ml-t-fence > .md-pre > pre { padding: calc(6px + 1.55 * 13px) 16px; line-height: 1.55; }
+.ml-t-code > .md-pre > pre { padding: 6px 16px; line-height: 1.55; }
+.ml-t-fence > .md-pre code, .ml-t-code > .md-pre code { font-size: 13px; line-height: 1.55; }
+.ml-hl [class^=hljs] { font-weight: inherit !important; font-style: inherit !important; }
+
+/* ---------- Таблица ---------- */
+.ml-tw { position: relative; padding-right: 20px; margin-bottom: 14px; width: fit-content; max-width: 100%; box-sizing: border-box; }
+.ml-ts { overflow-x: auto; }
+.ml-ts > table { display: table; margin: 0; }
+.ml-ts :is(th, td) { min-width: 3.2em; vertical-align: top; cursor: text; }
+.ml-ts .ml-cell { box-shadow: inset 0 0 0 2px var(--accent); background: var(--editor-bg) !important; }
+.ml-ts .ml-cell .ml-field { min-width: 5em; }
+.ml-add { position: absolute; border: 0; background: color-mix(in srgb, var(--accent) 12%, transparent); color: var(--accent); cursor: pointer; opacity: 0; transition: opacity .12s; font: 14px/1 var(--font-ui); padding: 0; border-radius: 4px; }
+.ml-add-c { right: 2px; top: 0; bottom: 0; width: 15px; }
+.ml-add-r { left: 0; right: 20px; bottom: -14px; height: 12px; line-height: 10px; }
+.ml-tw:hover .ml-add, .ml-edit .ml-add { opacity: .75; }
+.ml-add:hover { opacity: 1 !important; background: var(--accent); color: var(--accent-text); }
+.ml-tools { position: absolute; left: 0; bottom: calc(100% + 6px); z-index: 5; display: flex; align-items: center; gap: 1px; padding: 3px; border: 1px solid var(--border2); border-radius: 8px; background: var(--panel); box-shadow: var(--shadow-sm); max-width: calc(100vw - 24px); overflow-x: auto; scrollbar-width: none; }
+.ml-tools button { display: inline-flex; align-items: center; justify-content: center; gap: 2px; height: 28px; min-width: 28px; padding: 0 5px; border: 0; border-radius: 5px; background: none; color: var(--text2); font: 12px var(--font-ui); cursor: pointer; flex: none; }
+.ml-tools .ic { width: 15px; height: 15px; }
+.ml-tools button:hover { background: var(--hover); color: var(--text); }
+.ml-tools button.on { background: var(--accent-soft); color: var(--accent); }
+.ml-tools i, .ml-fmt i { width: 1px; height: 18px; background: var(--border2); margin: 0 3px; flex: none; }
+
+/* ---------- Подсказки, панель оформления, «Открыть» ---------- */
+.ml-pop { position: fixed; z-index: 900; min-width: 230px; max-width: min(380px, calc(100vw - 12px)); max-height: 290px; overflow-y: auto; overscroll-behavior: contain; padding: 4px; border: 1px solid var(--border2); border-radius: 9px; background: var(--panel); color: var(--text); box-shadow: var(--shadow); font: 13px var(--font-ui); }
+.ml-pop-i { display: flex; align-items: center; gap: 9px; padding: 6px 9px; border-radius: 6px; cursor: pointer; }
+.ml-pop-i.on { background: var(--accent-soft); }
+.ml-pop-ic { flex: none; width: 20px; display: grid; place-items: center; color: var(--muted); font-size: 11.5px; font-weight: 700; }
+.ml-pop-ic .ic { width: 16px; height: 16px; }
+.ml-pop-i.on .ml-pop-ic { color: var(--accent); }
+.ml-pop-l { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ml-pop-d { margin-left: auto; padding-left: 10px; color: var(--muted); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 45%; }
+.ml-fmt { position: fixed; z-index: 880; display: flex; align-items: center; gap: 1px; padding: 4px; border: 1px solid var(--border2); border-radius: 9px; background: var(--panel); box-shadow: var(--shadow); max-width: calc(100vw - 12px); overflow-x: auto; scrollbar-width: none; }
+.ml-fmt button { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border: 0; border-radius: 6px; background: none; color: var(--text2); cursor: pointer; font: 12.5px var(--font-ui); }
+.ml-fmt button:hover { background: var(--hover); color: var(--text); }
+.ml-fmt .ic { width: 16px; height: 16px; }
+.ml-fmt mark { background: color-mix(in srgb, var(--warn) 45%, transparent); color: inherit; padding: 0 4px; border-radius: 3px; font-weight: 700; }
+.ml-chip { position: fixed; z-index: 870; display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px; border: 1px solid var(--border2); border-radius: 8px; background: var(--panel); color: var(--accent); box-shadow: var(--shadow); font: 13px var(--font-ui); cursor: pointer; }
+.ml-chip .ic { width: 15px; height: 15px; }
+.ml-chip:hover { background: var(--hover); }
+
+/* ---------- Поиск ---------- */
+.ml-find { flex: none; padding: 6px 10px; border-bottom: 1px solid var(--border); background: var(--chrome); display: flex; flex-direction: column; gap: 6px; }
+.ml-find-row { display: flex; align-items: center; gap: 4px; max-width: 560px; width: 100%; margin: 0 auto; }
+.ml-find .cp-input { flex: 1 1 auto; min-width: 0; height: 30px; }
+.ml-find-n { flex: none; min-width: 64px; text-align: center; font-size: 12px; color: var(--muted); white-space: nowrap; }
+
+/* ---------- Телефон ---------- */
+@media (max-width: 640px) { .ml-h1 .ml-field { font-size: 1.65em; } .ml-doc.md-body { padding-bottom: 0; } }
+@media (pointer: coarse) {
+  .ml-pop { max-height: 210px; font-size: 15px; } .ml-pop-i { padding: 10px; }
+  .ml-fmt button, .ml-tools button { min-width: 38px; height: 38px; } .ml-fmt button { width: 38px; }
+  .ml-chip { height: 38px; padding: 0 14px; font-size: 14px; }
+  .ml-mark input[type=checkbox] { width: 20px; height: 20px; }
+  .ml-find .cp-input { height: 38px; font-size: 16px; } .ml-find .icon-btn { width: 36px; height: 36px; }
+  .ml-add { opacity: .55; } .ml-add-c { width: 17px; } .ml-add-r { height: 14px; line-height: 12px; }
+}
