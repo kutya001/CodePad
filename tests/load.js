@@ -9,7 +9,7 @@ const vm = require('vm');
 const ROOT = path.join(__dirname, '..');
 const HEADLESS = new Set([
   'js/core/config.js', 'js/core/utils.js', 'js/core/state.js', 'js/core/zip.js', 'js/fs/encoding.js',
-  'js/lang/types.js', 'js/lang/syntax-grammar.js', 'js/lang/syntax.js', 'js/lang/sql.js', 'js/lang/json.js', 'js/lang/vba.js', 'js/lang/text-ops.js', 'js/lang/smart.js', 'js/lang/markdown.js', 'js/lang/web.js',
+  'js/lang/types.js', 'js/lang/syntax-grammar.js', 'js/lang/syntax.js', 'js/lang/sql.js', 'js/lang/json.js', 'js/lang/vba.js', 'js/lang/text-ops.js', 'js/lang/smart.js', 'js/lang/markdown.js', 'js/lang/md-edit.js', 'js/lang/web.js',
   'js/db/schema.js', 'js/ai/providers.js', 'js/ai/memory.js', 'js/ai/files.js',
 ]);
 
@@ -31,7 +31,7 @@ function load() {
     navigator: { platform: 'Linux' },
     localStorage: { getItem: k => store.has(k) ? store.get(k) : null, setItem: (k, v) => store.set(k, String(v)), removeItem: k => store.delete(k) },
     sessionStorage: { getItem: () => null, setItem: () => { }, removeItem: () => { } },
-    sqlFormatter: require('sql-formatter'),
+    sqlFormatter: require('sql-formatter'), marked: require('marked'),
   };
   ctx.window = ctx;
   ctx.globalThis = ctx;

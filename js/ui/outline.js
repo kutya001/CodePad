@@ -442,6 +442,7 @@ function openTablePicker() {
     buttons: [{ label: 'Отмена', value: null }, { label: 'Вставить', primary: true, value: true }]
   }).then(ok => {
     if (!ok) return;
+    if (mdLiveOn()) { mdLiveSnippet(mdMakeTable(rows, cols).replace('Столбец 1', '${1:Столбец 1}'), true); return; }
     const nl = eolStr();
     const pos = editor.getPosition();
     const pre = pos.column > 1 ? nl + nl : '';

@@ -177,7 +177,7 @@ function setupDnD() {
         if (ok) await importZipProject(f);
         continue;
       }
-      if (IMAGE_EXT.has(extOf(f.name))) { previewImage(f); continue; }
+      if (IMAGE_EXT.has(extOf(f.name))) { if (!(await mdDropImage(f, e.clientX, e.clientY))) previewImage(f); continue; }
       if (h && h.kind === 'file') {
         let path = null;
         if (state.project && !state.project.handle.isVirtual) { try { const rel = await state.project.handle.resolve(h); if (rel) path = rel.join('/'); } catch { } }

@@ -166,6 +166,30 @@ test('Вкладки: закрытая возвращается с тексто�
   } finally { dom.window.close(); }
 });
 
+test('Markdown: «Живой» режим показывает документ и открывает блок для правки', async () => {
+  const { w, errors, dom } = await boot();
+  try {
+    w.newUntitled('md', '# Заголовок');
+    // Monaco в тесте — заглушка, поэтому текст отдаём сами
+    const lines = ['# Заголовок', '', '- [ ] дело **важное**', '', '| а | б |', '| - | - |', '| 1 | 2 |', '', '<img src=x onerror="w=1"> текст'];
+    const ev = s => w.eval(s);
+    w.setViewMode('live');
+    ev(`ml.lines = ${JSON.stringify(lines)}; mlSync(null); for (const b of ml.blocks) if (!b.el._ok) mlRender(b);`);
+    const doc = w.document.querySelector('#mdLive .ml-doc');
+    assert.equal(doc.querySelectorAll('.ml-blk').length, 4);
+    assert.equal(doc.querySelector('h1').textContent, 'Заголовок');
+    assert.ok(doc.querySelector('.ml-li input[type=checkbox]') && doc.querySelector('.ml-li strong'));
+    assert.equal(doc.querySelectorAll('td[data-r="1"]').length, 2);
+    assert.ok(!/onerror/.test(doc.innerHTML), 'обработчики событий вычищены');
+    ev('mlOpen(ml.blocks[0], [0, 3])');
+    const ta = w.mdLiveActiveField ? w.mdLiveActiveField() : ev('mdLiveActiveField()');
+    assert.equal((ta || doc.querySelector('textarea')).value, '# Заголовок');
+    w.setViewMode('editor');
+    assert.equal(ev('ml.tab'), null);
+    assert.deepEqual(errors, []);
+  } finally { dom.window.close(); }
+});
+
 test('Однофайловая версия dist/CodePad.html запускается', async t => {
   if (!fs.existsSync(path.join(ROOT, 'dist/CodePad.html'))) { t.skip('нет dist/CodePad.html — сначала npm run build'); return; }
   const { w, errors, dom } = await boot({ single: true });

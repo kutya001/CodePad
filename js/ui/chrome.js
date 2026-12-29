@@ -527,6 +527,14 @@ function tabContextMenu(t, x, y) {
   ], { x, y });
 }
 
+/** Markdown: вместо числа строк — слова и время чтения. Считается не чаще раза в 0,4 с */
+const sbMdStats = debounce(() => {
+  const t = state.active;
+  if (!t || t.type !== 'md' || t.model.getValueLength() > 2e6) return;
+  const s = mdStats(t.model.getValue());
+  $('#sbLines').textContent = `${s.words} ${plural(s.words, 'слово', 'слова', 'слов')}` + (s.minutes > 1 ? ` · ${s.minutes} мин чтения` : '');
+}, 400);
+
 /* ---------- Строка состояния ---------- */
 function setStatusFlash(msg, kind = 'info') {
   const f = $('#sbFlash');
@@ -560,7 +568,8 @@ function updateStatus() {
   show('#sbSel', selChars > 0);
   if (selChars) $('#sbSel').textContent = `Выделено: ${selChars} ${plural(selChars, 'символ', 'символа', 'символов')}` + (selLines > 1 ? `, ${selLines} стр.` : '') + (sel.length > 1 ? ` (${sel.length} курсора)` : '');
   const lc = m.getLineCount();
-  $('#sbLines').textContent = `${lc} ${plural(lc, 'строка', 'строки', 'строк')}`;
+  if (t.type === 'md') sbMdStats(); // слова — чуть позже, без мигания
+  else $('#sbLines').textContent = `${lc} ${plural(lc, 'строка', 'строки', 'строк')}`;
   const o = m.getOptions();
   $('#sbIndent').textContent = o.insertSpaces ? `Пробелы: ${o.indentSize || o.tabSize}` : `Табуляция: ${o.tabSize}`;
   const enc = $('#sbEnc');

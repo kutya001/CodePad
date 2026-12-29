@@ -79,7 +79,7 @@ function mobKeysRender() {
   const bar = $('#mobKeys'), target = mob.on ? mobTarget() : null;
   if (!bar) return;
   if (!target || !state.active) { if (!bar.hidden) { bar.hidden = true; mob.select = false; } mobNavRender(); return; }
-  const sig = state.active.type + (target === 'editor');
+  const sig = state.active.type + (target === 'editor' ? 'ed' : mdLiveActiveField() === target ? 'live' : '');
   if (bar.hidden || bar.dataset.sig !== sig) {
     bar.dataset.sig = sig;
     bar.innerHTML = '';
@@ -101,6 +101,12 @@ function mobKeysRender() {
       add('', 'Влево', go('Left'), '', 'arrow-left'); add('', 'Вправо', go('Right'), '', 'arrow-right'); add('', 'Вверх', go('Up'), '', 'arrow-up'); add('', 'Вниз', go('Down'), '', 'arrow-down');
       add('', 'Выделить и скопировать', () => showMenu([{ label: 'Выделить слово', run: () => mobSelectWord() }, mi('lnSelect'), mi('selectAll'), SEP, mi('copy', { icon: 'copy' }), mi('cut', { icon: 'scissors' }), mi('paste', { icon: 'clipboard' }), SEP, mi('dupLine'), mi('delLine'), mi('comment', { icon: 'comment' })], { title: 'Выделение и буфер' }), '', 'copy');
       add('', 'Подсказки', () => runCmd('suggest'), '', 'zap');
+    } else if (mdLiveActiveField() === target) {
+      add('Tab', 'Вложить глубже', () => mlTab(1), '', 'tab-key');
+      add('', 'Отменить', () => mlHistory('undo'), '', 'undo');
+      add('', 'Влево', () => mdLiveMoveCaret(-1), '', 'arrow-left'); add('', 'Вправо', () => mdLiveMoveCaret(1), '', 'arrow-right');
+      add('H', 'Заголовок', () => runCmd('mdH2'), ''); add('', 'Жирный', () => runCmd('mdBold'), '', 'bold');
+      add('', 'Дело', () => runCmd('mdTask'), '', 'check-square'); add('', 'Список', () => runCmd('mdUl'), '', 'list'); add('', 'Ссылка', () => runCmd('mdLink'), '', 'link');
     } else add('', 'Отменить', () => document.execCommand('undo'), '', 'undo');
     for (const c of MOB_CHARS[state.active.type] || MOB_CHARS.text) add(c, 'Вставить ' + c, () => mobInsert(c), 'ch');
     add('', 'Убрать клавиатуру', () => { if (document.activeElement) document.activeElement.blur(); }, 'mk-hide', 'chevron-down');
@@ -116,5 +122,6 @@ function mobSelectWord() {
 function mobInsert(text) {
   const t = mobTarget();
   if (t === 'editor') editor.trigger('keyboard', 'type', { text });
+  else if (t && t === mdLiveActiveField()) mdLiveInsertText(text);
   else if (t) document.execCommand('insertText', false, text);
 }
