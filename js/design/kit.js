@@ -37,6 +37,7 @@ const DZ_ICONS = {
   'arrow-right': '<path d="M5 12h14M12 5l7 7-7 7"/>',
   'arrow-left': '<path d="M19 12H5M12 19l-7-7 7-7"/>',
   // конструктор
+  'dz-target': '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="3"/>',
   'dz-parent': '<path d="m14 9-5-5-5 5"/><path d="M9 4v11a4 4 0 0 0 4 4h7"/>',
   'dz-grip': '<circle cx="9" cy="5" r="1.2"/><circle cx="9" cy="12" r="1.2"/><circle cx="9" cy="19" r="1.2"/><circle cx="15" cy="5" r="1.2"/><circle cx="15" cy="12" r="1.2"/><circle cx="15" cy="19" r="1.2"/>',
   'dz-blocks': '<rect width="7" height="7" x="14" y="3" rx="1"/><path d="M10 21V8a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-5a1 1 0 0 0-1-1H3"/>',
