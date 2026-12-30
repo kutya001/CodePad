@@ -51,6 +51,7 @@ core       константы, утилиты, состояние, иконки,
 | lang/vba.js | 218 | 12 | — |
 | lang/xml.js | 101 | 6 | — |
 | lang/vba-links.js | 401 | 20 | core/utils, lang/vba, lang/xml |
+| lang/ribbon.js | 163 | 30 | lang/xml, lang/vba-links |
 | lang/text-ops.js | 167 | 24 | core/utils |
 | lang/smart.js | 208 | 19 | — |
 | lang/markdown.js | 308 | 32 | core/utils |
@@ -89,8 +90,8 @@ core       константы, утилиты, состояние, иконки,
 | design/designer.js | 210 | 22 | core/utils, core/state, core/icons, core/ui, ai/assistant, design/model, design/blocks, design/canvas, design/props, design/panels, ui/commands, ui/chrome, ui/preview, ui/layout |
 | ui/commands.js | 637 | 35 | core/utils, core/state, core/ui, lang/types, lang/sql, lang/json, lang/vba, lang/markdown, lang/md-edit, lang/web, fs/encoding, fs/project, editor/tabs, editor/macro, editor/split, db/ui, db/explorer, ai/assistant, ai/memory, ai/chats, git/panel, ui/chrome, ui/tree, ui/search, ui/outline, ui/preview, ui/md-live, ui/diff, ui/dialogs, ui/layout, ui/projects, ui/pwa |
 | ui/text-tools.js | 288 | 12 | core/utils, core/state, core/icons, core/ui, lang/types, lang/text-ops, fs/encoding, editor/tabs, editor/marks, editor/macro, editor/split, ui/commands, ui/chrome, ui/preview, ui/md-live, ui/dialogs, ui/layout, ui/addin, ui/mobile |
-| ui/chrome.js | 639 | 38 | core/config, core/utils, core/state, core/icons, core/ui, lang/types, lang/md-edit, lang/web, fs/encoding, editor/tabs, editor/providers, editor/marks, editor/macro, editor/split, db/schema, db/ui, ai/providers, ai/assistant, git/github, git/panel, ui/commands, ui/text-tools, ui/tree, ui/outline, ui/preview, ui/syntax-themes, ui/diff, ui/dialogs, ui/layout, ui/addin, ui/pwa, ui/mobile |
-| ui/tree.js | 289 | 18 | core/utils, core/state, core/icons, core/ui, lang/types, fs/encoding, fs/project, editor/tabs, ai/assistant, ai/chats, git/panel, ui/commands, ui/chrome, ui/preview, ui/diff, ui/layout, ui/addin, ui/pwa |
+| ui/chrome.js | 639 | 38 | core/config, core/utils, core/state, core/icons, core/ui, lang/types, lang/md-edit, lang/web, fs/encoding, editor/tabs, editor/providers, editor/marks, editor/macro, editor/split, db/schema, db/ui, ai/providers, ai/assistant, git/github, git/panel, ui/commands, ui/text-tools, ui/tree, ui/outline, ui/preview, ui/syntax-themes, ui/diff, ui/dialogs, ui/layout, ui/addin, ui/addin-dock, ui/pwa, ui/mobile |
+| ui/tree.js | 290 | 18 | core/utils, core/state, core/icons, core/ui, lang/types, fs/encoding, fs/project, editor/tabs, ai/assistant, ai/chats, git/panel, ui/commands, ui/chrome, ui/preview, ui/diff, ui/layout, ui/addin, ui/addin-dock, ui/pwa |
 | ui/search.js | 288 | 17 | core/utils, core/state, core/icons, core/ui, lang/types, fs/encoding, fs/project, editor/tabs, git/panel, ui/commands, ui/chrome |
 | ui/outline.js | 455 | 36 | core/utils, core/state, core/icons, core/ui, lang/types, lang/sql, lang/json, lang/vba, lang/markdown, lang/web, fs/encoding, fs/project, editor/tabs, db/schema, db/ui, ai/assistant, ui/commands, ui/chrome, ui/preview, ui/md-live, ui/layout |
 | ui/preview.js | 574 | 49 | core/config, core/utils, core/state, core/icons, core/ui, lang/markdown, lang/md-edit, lang/web, fs/project, editor/tabs, editor/split, design/designer, ui/commands, ui/chrome, ui/md-assist, ui/md-live, ui/syntax-themes |
@@ -101,7 +102,8 @@ core       константы, утилиты, состояние, иконки,
 | ui/dialogs.js | 182 | 8 | core/config, core/utils, core/state, core/icons, core/ui, lang/types, fs/project, editor/providers, ai/providers, ai/assistant, ui/commands, ui/chrome, ui/layout |
 | ui/layout.js | 189 | 14 | core/utils, core/state, core/icons, core/ui, lang/types, fs/project, editor/tabs, ai/assistant, git/panel, ui/commands, ui/chrome, ui/tree, ui/search, ui/outline, ui/preview, ui/md-assist, ui/diff, ui/projects |
 | ui/projects.js | 209 | 8 | core/utils, core/state, core/icons, core/ui, core/zip, fs/encoding, fs/vfs, fs/project, fs/templates, editor/tabs, ai/memory, ui/chrome, ui/tree, ui/preview, ui/dialogs |
-| ui/addin.js | 696 | 60 | core/utils, core/state, core/icons, core/ui, core/zip, lang/xml, lang/vba-links, fs/encoding, fs/ovba, fs/office, fs/vfs, fs/project, editor/tabs, ui/commands, ui/chrome, ui/tree, ui/projects, ui/pwa |
+| ui/addin.js | 724 | 64 | core/utils, core/state, core/icons, core/ui, core/zip, lang/xml, lang/vba-links, lang/ribbon, fs/encoding, fs/ovba, fs/office, fs/vfs, fs/project, editor/tabs, ui/commands, ui/chrome, ui/tree, ui/projects, ui/addin-dock, ui/pwa |
+| ui/addin-dock.js | 463 | 56 | core/utils, core/state, core/ui, lang/vba-links, lang/ribbon, fs/encoding, fs/office, fs/project, editor/tabs, ui/commands, ui/chrome, ui/tree, ui/layout, ui/addin, ui/pwa |
 | ui/pwa.js | 126 | 11 | core/config, core/utils, core/state, core/ui, editor/tabs, ui/commands, ui/layout |
 | ui/mobile.js | 128 | 8 | core/utils, core/state, core/icons, core/ui, lang/types, editor/tabs, ui/commands, ui/chrome, ui/md-live |
 | ui/tour.js | 191 | 17 | core/utils, core/state, core/icons, core/ui, editor/tabs, design/canvas, design/designer, ui/commands, ui/chrome, ui/layout |
@@ -155,6 +157,7 @@ core       константы, утилиты, состояние, иконки,
 
 **Надстройка Office:** `openFileHandle()` отдаёт `.xlam/.xlsm/…` в `addinOpenFile()` (`ui/addin.js`) → `officeSplit()` (`fs/office.js`) раскладывает ZIP, `vbaProjectRead()` (`fs/ovba.js`: контейнер OLE, сжатие MS-OVBA, разметка форм) — модули → проект с папками `Макросы/`, `Лента/`, `Пакет/`, `Исходник/` и паспортом `addin.json`, по которому проект узнаётся (`addinOnProjectChange`).
 - *Связи:* `vbaLinks()` (`lang/vba-links.js`, без DOM) по модулям, XML ленты и частям листов строит граф `{nodes, edges, problems}`; окно рисует его через `vlNeighbors` и `vlModuleMap`.
+- *Лента + код:* `adkShow()` (`ui/addin-dock.js`) ставит панель над редактором, список модулей слева. Элемент ленты задаётся путём (номера детей от корня). `adkEdit(fn)` берёт текст XML из вкладки, меняет его чистой функцией `lang/ribbon.js` (`ribSet`, `ribAdd`, `ribMove`, `ribCopy`, `ribRemove` — остальной текст не трогают), вносит в модель Monaco одной отменой и сохраняет. `adnSoft()` пересчитывает связи по открытым вкладкам, `adkFiles()` — после изменения файлов проекта. Ключи `localStorage`: `adnDock` (была открыта), `adnDockH` (высота).
 - *Сборка:* `officeBuild()` берёт исходник за основу и меняет только отличия. Модули не менялись — `vbaProject.bin` остаётся байт в байт. Менялись — пишется исходный текст модулей, кэш компиляции (`__SRP_*`, `_VBA_PROJECT`) сбрасывается, и код компилирует сам Office. Пароль проекта не трогаем, подпись макросов снимаем с предупреждением; связи ленты и картинок прописываются сами (`officeFixRibbon`).
 - *Обновление из файла:* `officeMerge()` — трёхсторонняя сверка: общий предок, проект, новый файл. Предка выбирает `officePickBase()` среди `Исходник/` и резервных копий: собранный файл могли скачать, но не поставить. Модули сопоставляются по `VB_Name`; служебные части (`officeIsService`) всегда из файла.
 - *Порядок записи:* сначала копия в `Исходник/Резерв/`, потом файл пользователя, потом `Пакет/`, последним — `Исходник/` (`adnWriteBack`, `adnDelivered`). Без копии файл не трогаем.
@@ -172,6 +175,7 @@ core       константы, утилиты, состояние, иконки,
 | Инструмент для ИИ | массив описаний инструментов + функция выполнения, подключение в `aiToolsets()` (`ai/assistant.js`) |
 | Блок, секция, тема, готовая страница конструктора | `design/blocks.js`, `design/kit.js`, `design/pages.js` — [DESIGNER.md](DESIGNER.md) |
 | Шаблон проекта | `fs/templates.js` (`PROJECT_TEMPLATES`) |
+| Свойство или вид элемента ленты | `lang/ribbon.js`: `RIB_PROPS`, `RIB_IN`, `RIB_NEW`; подпись свойства — `ADK_NAME`, значок Office — `ADK_MSO` в `ui/addin-dock.js` |
 | Проверка надстройки, вид связи | `lang/vba-links.js` (`problems`, `VL_EDGE`), параметры обработчиков ленты — `ribbonArgs` |
 | Настройка | `DEFAULT_SETTINGS` (`core/state.js`), окно настроек (`ui/dialogs.js`) |
 | Иконка | `ICONS` (`core/icons.js`), контурные 24×24 в стиле Lucide |

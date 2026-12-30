@@ -307,3 +307,25 @@ test('Однофайловая версия dist/CodePad.html запускает
     assert.ok(w.document.querySelector('#sidebar').hidden && w.document.querySelector('#rightPanel').hidden, 'панели при первом запуске должны быть скрыты');
   } finally { dom.window.close(); }
 });
+
+test('Надстройка: лента и код вместе', async () => {
+  const { w, errors, dom } = await boot();
+  try {
+    w.eval(`state.project = { id: 'x', name: 'x', addin: true, root: { children: [], path: '' }, handle: {} };
+      adnLoad = async () => adn.G = vbaLinks({ ribbons: [{ path: 'Лента/customUI14.xml', text: '<customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui"><ribbon><tabs><tab id="t" label="T"><group id="g" label="G"><button id="a" label="Да" onAction="One"/><button id="b" onAction="Нет"/><menu id="m"><button id="c"/></menu></group></tab></tabs></ribbon></customUI>' }],
+        modules: [{ path: 'Макросы/Модули/A.bas', name: 'A', kind: 'bas', text: 'Attribute VB_Name = "A"\\nSub One()\\nEnd Sub' }] });
+      adkCode = async p => { window.went = p; };`);
+    await w.eval('adkShow()');
+    const dock = w.document.querySelector('#adnDock'), ctl = [...dock.querySelectorAll('.adn-ctl')];
+    assert.ok(!dock.hidden && !/null|undefined/.test(dock.textContent));
+    assert.equal(ctl.length, 4); assert.ok(ctl[1].classList.contains('bad'));
+    ctl[0].click();
+    assert.equal(w.went, 'Макросы/Модули/A.bas');
+    assert.equal(dock.querySelector('.adk-props [data-k=label]').value, 'Да');
+    assert.match(dock.querySelector('.adk-warn').textContent, /control As IRibbonControl/);
+    assert.equal(w.document.querySelectorAll('#adnMods .adn-grp').length, 1);
+    w.eval('adkHide()'); assert.ok(dock.hidden);
+    w.eval('state.project = null');
+    assert.deepEqual(errors, []);
+  } finally { dom.window.close(); }
+});

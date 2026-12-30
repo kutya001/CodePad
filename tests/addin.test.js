@@ -257,3 +257,38 @@ test('Связи: обычный код VBA не даёт ложных ошиб�
   assert.ok(G.edges.some(e => e.to === 'p:a.btn' && e.kind === 'sheet'));
   assert.match(C.ribbonStub('M', ['c'], 'Отчёт\nза год'), /MsgBox "Отчёт за год"/);
 });
+
+const RIB = '<customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui">\n  <ribbon>\n    <tabs>\n      <tab id="t" label="T">\n        <group id="g" label="G">\n          <button id="a" label="A" size="large" onAction="M1"/>\n          <button id="b" getLabel="L"/>\n          <menu id="m"><button id="c"/></menu>\n        </group>\n        <group id="e"/>\n      </tab>\n    </tabs>\n  </ribbon>\n</customUI>\n';
+const G1 = [0, 0, 0, 0], ids = t => { const out = []; C.ribWalk(C.xmlParse(t).root, n => { if (n.attrs.id) out.push(n.attrs.id); }); return out.join(' '); };
+test('Лента: свойства меняются на месте, несовместимые убираются', () => {
+  let t = C.ribSet(RIB, [...G1, 0], { label: 'Счёт "№1" & <b>\nдва', size: null, imageMso: 'Copy' });
+  assert.ok(t.includes('<button id="a" label="Счёт &quot;№1&quot; &amp; &lt;b&gt;&#10;два" onAction="M1" imageMso="Copy"/>'), t);
+  assert.equal(C.ribAt(C.xmlParse(t).root, [...G1, 0]).attrs.label, 'Счёт "№1" & <b>\nдва');
+  t = C.ribSet(t, [...G1, 0], { image: 'my' }); assert.ok(!/imageMso/.test(t) && /image="my"/.test(t));
+  t = C.ribSet(t, [...G1, 1], { label: 'B' }); assert.ok(!/getLabel/.test(t));
+  assert.equal(C.ribSet(C.ribSet(RIB, G1, { visible: 'false' }), G1, { visible: null }), RIB, 'туда и обратно — тот же текст');
+});
+test('Лента: вставка, удаление, копия, перенос', () => {
+  const add = C.ribAdd(RIB, [0, 0, 0, 1], 0, 'button'); eq(add.path, [0, 0, 0, 1, 0]);
+  assert.match(add.text, /<group id="e">\n {10}<button id="btn1"[^\n]*\/>\n {8}<\/group>/);
+  assert.equal(ids(C.ribRemove(add.text, add.path)), 't g a b m c e');
+  assert.equal(C.ribRemove(RIB, [...G1, 1]), RIB.replace('\n          <button id="b" getLabel="L"/>', ''));
+  const cp = C.ribCopy(RIB, [...G1, 2]); assert.equal(ids(cp.text), 't g a b m c m1 c1 e'); eq(cp.path, [...G1, 3]);
+  const mv = (from, to, i) => { const r = C.ribMove(RIB, from, to, i); assert.equal(C.xmlParse(r.text).error, null); return [ids(r.text), C.ribAt(C.xmlParse(r.text).root, r.path).attrs.id]; };
+  eq(mv([...G1, 0], G1, 2), ['t g b a m c e', 'a']); eq(mv([...G1, 1], G1, 0), ['t g b a m c e', 'b']); eq(mv([...G1, 0], G1, 3), ['t g b m c a e', 'a']);
+  eq(mv([...G1, 0], [0, 0, 0, 1], 0), ['t g b m c e a', 'a']); eq(mv([0, 0, 0, 1], [0, 0, 0], 0), ['t e g a b m c', 'e']); eq(mv([...G1, 2, 0], G1, 0), ['t g c a b m e', 'c']);
+  assert.ok(!/id="a"[^>]*size/.test(C.ribMove(RIB, [...G1, 0], [...G1, 2], 0).text), 'в меню размера нет');
+  eq(mv([...G1, 0], [...G1, 2], 1), ['t g b m c a e', 'a']);
+  assert.throws(() => C.ribMove(RIB, [...G1, 2], [...G1, 2], 0), /поставить нельзя|внутрь/); assert.throws(() => C.ribMove(RIB, G1, G1, 0), /нельзя/);
+  const root = C.xmlParse(RIB).root;
+  eq(C.ribPlace(root, [...G1, 0], 'button'), { parent: G1, index: 1 }); eq(C.ribPlace(root, [...G1, 2, 0], 'button'), { parent: [...G1, 2], index: 1 });
+  eq(C.ribPlace(root, null, 'button'), { parent: G1, index: 3 }); eq(C.ribPlace(root, [...G1, 0], 'group'), { parent: [0, 0, 0], index: 1 });
+  for (const k of ['tab', 'group', 'button', 'toggleButton', 'checkBox', 'editBox', 'comboBox', 'dropDown', 'menu', 'labelControl', 'separator', 'box']) { const p = C.ribPlace(root, null, k); assert.equal(C.xmlParse(C.ribAdd(RIB, p.parent, p.index, k).text).error, null, k); }
+  eq(C.ribPathAt(root, RIB.indexOf('id="c"')), [...G1, 2, 0]);
+});
+test('Лента: параметры макроса дописываются, имена остаются', () => {
+  const w = ['control As IRibbonControl', 'pressed As Boolean'];
+  assert.equal(C.vbaAddParams('x\nPublic Sub A(c As IRibbonControl)\nEnd Sub', 2, w), 'x\nPublic Sub A(c As IRibbonControl, pressed As Boolean)\nEnd Sub');
+  assert.equal(C.vbaAddParams('Sub Тест\nEnd Sub', 1, w), 'Sub Тест(control As IRibbonControl, pressed As Boolean)\nEnd Sub');
+  assert.equal(C.vbaAddParams('Sub A(a, b, c)', 1, w), 'Sub A(a, b, c)');
+});

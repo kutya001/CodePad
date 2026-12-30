@@ -14,16 +14,17 @@ const adnTicker = name => ({ xlam: 'надстройку', ppam: 'надстро
 /** При смене проекта: есть ли в нём addin.json — тогда над деревом показываем кнопки надстройки */
 function addinOnProjectChange() {
   if (adn.el && !adn.el.hidden) adnClose();
-  adn.G = null; adn.sel = null; adn.open.clear();
+  adkHide(false); adk.sel = null; adk.rib = ''; adk.open.clear();
+  adn.G = null; adn.src = null; adn.sel = null; adn.open.clear();
   const p = state.project; if (!p) return;
   p.addin = !!(p.root.children || []).some(n => n.name === OFFICE_MANIFEST && n.kind === 'file');
+  if (p.addin && LS.get('adnDock', false)) setTimeout(() => { if (state.project === p && !adk.on && !adn.busy) adkShow(); }, 300); // панель была открыта в прошлый раз
 }
 const adnIs = () => !!(state.project && state.project.addin);
 function adnTreeBar() {
   if (!adnIs()) return null;
   const b = (cmd, ic, text, title) => el('button', { class: 'btn btn-sm', type: 'button', title, html: icon(ic) + `<span>${text}</span>`, onclick: () => runCmd(cmd) });
-  return el('div', { class: 'adn-bar' }, b('addinLinks', 'network', 'Связи', 'Лента, формы и макросы: что с чем связано'), b('addinBuild', 'package', 'Собрать', 'Собрать файл надстройки из проекта'),
-    el('button', { class: 'icon-btn', type: 'button', title: 'Ещё: обновить из Excel, добавить ленту', html: icon('more'), onclick: e => { const r = e.currentTarget.getBoundingClientRect(); showMenu([mi('addinRefresh', { icon: 'refresh' }), mi('addinRibbon', { icon: 'layout' }), mi('addinReport', { icon: 'file' })], { x: r.left, y: r.bottom + 4 }); } }));
+  return el('div', { class: 'adn-bar' }, b('addinEdit', 'layout', 'Лента + код', 'Лента, свойства кнопок, модули и код в одном окне'), b('addinLinks', 'network', 'Связи', 'Лента, формы и макросы: что с чем связано'),    el('button', { class: 'icon-btn', type: 'button', title: 'Ещё: собрать, обновить из Excel, добавить ленту', html: icon('more'), onclick: e => { const r = e.currentTarget.getBoundingClientRect(); showMenu([mi('addinBuild', { icon: 'package' }), mi('addinRefresh', { icon: 'refresh' }), mi('addinRibbon', { icon: 'layout' }), mi('addinReport', { icon: 'file' })], { x: r.left, y: r.bottom + 4 }); } }));
 }
 const adnKey = () => 'addin:' + state.project.id;
 
@@ -61,7 +62,7 @@ async function addinOpenFile(file, handle = null) {
       const r = await choiceDialog('Этот файл уже разложен', `«${file.name}» уже есть в проекте «${known.name}»${cur ? ' — он открыт' : ''}. Продолжить работу в нём?`,
         [{ label: 'Отмена', value: null }, { spacer: true }, { label: 'Разложить заново', value: 'new' }, { label: cur ? 'Остаться в проекте' : 'Открыть проект', value: 'open', primary: true }]);
       if (!r) return;
-      if (r === 'open') { if (!cur) await openRecentProject(known); if (adnIs()) await adnShow(); return; }
+      if (r === 'open') { if (!cur) await openRecentProject(known); if (adnIs()) await adkShow(); return; }
     }
     setStatusFlash('Раскладываю ' + file.name + '…', 'info');
     const bytes = new Uint8Array(await file.arrayBuffer());
@@ -87,7 +88,7 @@ async function addinOpenFile(file, handle = null) {
     await IDB.set(adnKey(), { name: file.name, handle, lm: file.lastModified });
     if (info.hasVba) { await expandPath('Макросы', true); renderTree(); }
     toast(`Разложено: ${adnInfoText(info)}`, 'ok', 3500);
-    await adnShow();
+    await adkShow();
   } catch (e) { toast(`Не удалось разложить «${file.name}»: ${e.message}`, 'error', 9000); }
   finally { adn.busy = false; }
 }
@@ -169,9 +170,19 @@ async function adnLoad() {
     for (const t of state.tabs) if (t.type === 'vba') { const text = t.model.getValue(); src.modules.push({ path: t.name, name: (/^Attribute\s+VB_Name\s*=\s*"([^"]*)"/im.exec(text) || [])[1] || stemOf(t.name), text, kind: { cls: 'cls', frm: 'frm' }[extOf(t.name)] || 'bas', form: null }); }
     adn.title = 'Открытые модули';
   }
-  adn.G = vbaLinks(src);
+  adn.src = src; adn.G = vbaLinks(src);
   if (adn.sel && !adn.G.nodes.has(adn.sel)) adn.sel = null;
   return adn.G;
+}
+
+/** Быстро: тот же состав файлов, тексты — из открытых вкладок */
+async function adnSoft() {
+  if (!adn.src || !state.project) return adnLoad();
+  for (const x of [...adn.src.modules, ...adn.src.ribbons]) {
+    const t = findTabByPath(x.path); if (!t) continue;
+    x.text = t.model.getValue(); if (x.name) x.name = (/^Attribute\s+VB_Name\s*=\s*"([^"]*)"/im.exec(x.text) || [])[1] || stemOf(baseName(x.path));
+  }
+  return adn.G = vbaLinks(adn.src);
 }
 
 /* ---------- Окно «Связи» ---------- */
@@ -198,6 +209,12 @@ function adnBuildWindow() {
     e.preventDefault(); e.stopPropagation(); adnClose();
   });
 }
+/** Из окна связей — в совмещённый режим, с тем же элементом */
+function adnToDock() {
+  const n = adn.sel && adn.G.nodes.get(adn.sel); let sel = null;
+  if (n && n.ui === 'ribbon') { const R = adn.G.ribbons.find(r => r.path === n.path); adk.rib = n.path; ribWalk(R.root, (x, p) => { if (x.nodeId === n.id) sel = p; }); }
+  return adkShow({ sel, form: n && (n.ui === 'form' ? n.module : n.kind === 'frm' ? n.name : '').toLowerCase() });
+}
 const adnSetTab = t => { adn.tab = t; adn.mobList = false; adnRender(); };
 function adnSelect(id) { adn.sel = id; adn.tab = 'links'; adn.mobList = false; adnRender(); }
 function adnRender() {
@@ -209,6 +226,7 @@ function adnRender() {
   for (const [id, ic, t] of tabs) seg.append(el('button', { class: 'seg-btn' + (adn.tab === id ? ' on' : ''), type: 'button', role: 'tab', 'aria-selected': adn.tab === id ? 'true' : 'false', dataset: { tab: id }, html: icon(ic) + `<span>${t}</span>` + (id === 'check' && bad ? `<i class="adn-cnt">${bad}</i>` : ''), onclick: () => adnSetTab(id) }));
   head.append(el('button', { class: 'icon-btn adn-tolist', type: 'button', title: 'Список элементов', html: icon('list'), onclick: () => { adn.mobList = !adn.mobList; adn.el.classList.toggle('list', adn.mobList); } }),
     el('span', { class: 'adn-title', title: adn.title }, el('b', { text: adn.title })), seg, el('div', { class: 'flex1' }),
+    state.project ? el('button', { class: 'btn btn-sm', type: 'button', title: 'Лента, свойства, модули и код в одном окне', html: icon('layout') + '<span>Лента + код</span>', onclick: adnToDock }) : null,
     adnIs() ? el('button', { class: 'btn btn-sm btn-primary adn-build', type: 'button', title: 'Собрать файл из проекта', html: icon('package') + '<span>Собрать</span>', onclick: () => runCmd('addinBuild') }) : null,
     el('button', { class: 'icon-btn', type: 'button', title: 'Ещё', html: icon('more'), onclick: e => { const r = e.currentTarget.getBoundingClientRect(); showMenu([{ label: 'Перечитать проект', icon: 'refresh', run: async () => { await adnLoad(); adnRender(); } }, mi('addinReport', { icon: 'file' }), adnIs() ? mi('addinRefresh', { icon: 'hard-drive' }) : null, adnIs() ? mi('addinRibbon', { icon: 'layout' }) : null], { x: r.left, y: r.bottom + 4 }); } }),
     el('button', { class: 'icon-btn', type: 'button', title: 'Закрыть (Esc)', html: icon('x'), onclick: adnClose }));
@@ -422,19 +440,23 @@ function adnViewForms(main) {
   main.append(bar);
   if (!M.form) { main.append(el('div', { class: 'adn-empty' }, el('b', { text: 'Эскиза формы нет' }), el('span', { text: 'Расположение элементов хранится в самой надстройке. Откройте .xlam, а не отдельные файлы модулей.' }))); return; }
   main.append(el('div', { class: 'adn-hint', text: 'Элементы с цветной рамкой запускают макрос — щёлкните, чтобы увидеть связи. Расположение меняется в Excel.' }));
+  main.append(adnFormSketch(M, c => adnSelect(`c:${M.name}.${c.name}`.toLowerCase())));
+}
+/** Эскиз формы; pick(элемент) — щелчок, sel — имя выбранного */
+function adnFormSketch(M, pick, sel = '') {
   const k = 1.34, F = M.form, title = (/^\s*Caption\s*=\s*"([^"]*)"/m.exec(M.a.phys.slice(0, M.a.headerEnd).join('\n')) || [])[1] || F.caption || M.name;
   const draw = (c, host) => {
     const n = c.name && adn.G.nodes.get(`c:${M.name.toLowerCase()}.${c.name.toLowerCase()}`), evs = n ? (adn.G.out.get(n.id) || []) : [];
     if (c.kind === 'TabStrip' && !c.name) { host.append(el('div', { class: 'adn-fc t-TabStrip', style: { left: 0, top: 0, right: 0, height: '20px' }, text: (c.items || []).join('  |  ') })); return; }
-    const d = el('div', { class: 'adn-fc t-' + c.kind + (evs.length ? ' wired' : ''), title: [c.name, ADN_CTL[c.kind] || c.kind, c.tip, ...evs.map(e => 'событие ' + e.label)].filter(Boolean).join('\n'), style: { left: c.x * k + 'px', top: c.y * k + 'px', width: Math.max(8, c.w * k) + 'px', height: Math.max(8, c.h * k) + 'px' } });
+    const d = el('div', { class: 'adn-fc t-' + c.kind + (evs.length ? ' wired' : '') + (sel && c.name === sel ? ' sel' : ''), title: [c.name, ADN_CTL[c.kind] || c.kind, c.tip, ...evs.map(e => 'событие ' + e.label)].filter(Boolean).join('\n'), style: { left: c.x * k + 'px', top: c.y * k + 'px', width: Math.max(8, c.w * k) + 'px', height: Math.max(8, c.h * k) + 'px' } });
     if (c.caption || /^(TextBox|ComboBox|ListBox|Control|Image)$/.test(c.kind)) d.append(el('span', { text: c.caption || c.name }));
-    if (n) { d.tabIndex = 0; d.setAttribute('role', 'button'); d.addEventListener('click', e => { e.stopPropagation(); adnSelect(n.id); }); d.addEventListener('keydown', e => { if (e.key === 'Enter') { e.stopPropagation(); adnSelect(n.id); } }); }
+    if (n) { d.tabIndex = 0; d.setAttribute('role', 'button'); d.addEventListener('click', e => { e.stopPropagation(); pick(c); }); d.addEventListener('keydown', e => { if (e.key === 'Enter') { e.stopPropagation(); pick(c); } }); }
     host.append(d);
     for (const x of c.controls || []) if (!(c.kind === 'MultiPage' && x.kind === 'Form' && x !== c.controls.find(y => y.kind === 'Form'))) draw(x, d); // у вкладок показываем первую страницу
   };
   const body = el('div', { class: 'adn-form-body', style: { width: F.w * k + 'px', height: F.h * k + 'px' } });
   for (const c of F.controls) draw(c, body);
-  main.append(el('div', { class: 'adn-formwrap' }, el('div', { class: 'adn-form' }, el('div', { class: 'adn-form-title', text: title }), body)));
+  return el('div', { class: 'adn-formwrap' }, el('div', { class: 'adn-form' }, el('div', { class: 'adn-form-title', text: title }), body));
 }
 
 /* --- проверка --- */
@@ -464,12 +486,19 @@ async function adnStubs(list) {
   try {
     if (!(await projectFileExists(path))) { await writeFileAt(state.project.handle, path, encodeText('Attribute VB_Name = "RibbonMacros"\r\nOption Explicit\r\n', 'windows-1251').bytes); await treeAfterWrite(path); }
     adnClose();
-    const t = await openFileByPath(path); if (!t) return;
-    const m = t.model, ln = m.getLineCount(), col = m.getLineMaxColumn(ln), gap = m.getValue().trim() ? (m.getLineContent(ln) ? '\r\n\r\n' : '\r\n') : '';
-    m.pushEditOperations([], [{ range: new monaco.Range(ln, col, ln, col), text: gap + code }], () => null);
-    revealLine(ln + (gap.length >> 1), false);
+    if (!(await adnAppend(path, code))) return;
     toast(`Добавлено заготовок: ${seen.size} — в «${baseName(path)}». Допишите код и сохраните`, 'ok', 4500);
   } catch (e) { toast('Не удалось создать макрос: ' + e.message, 'error', 6000); }
+}
+
+/** Дописать код в конец модуля и поставить туда курсор (down — на строку ниже заголовка) */
+async function adnAppend(path, code, down = 0) {
+  const t = await openFileByPath(path); if (!t) return null;
+  const m = t.model, ln = m.getLineCount(), col = m.getLineMaxColumn(ln), gap = m.getValue().trim() ? (m.getLineContent(ln) ? '\r\n\r\n' : '\r\n') : '';
+  m.pushStackElement(); m.pushEditOperations([], [{ range: new monaco.Range(ln, col, ln, col), text: gap + code }], () => null); m.pushStackElement();
+  revealLine(ln + (gap.length >> 1) + down, false);
+  if (down) editor.setPosition({ lineNumber: editor.getPosition().lineNumber, column: 5 });
+  return t;
 }
 
 /* ---------- Сборка ---------- */
@@ -636,7 +665,7 @@ async function addinRefresh() {
 async function addinRibbon() {
   if (!adnIs()) { toast('Сначала откройте надстройку', 'info', 2500); return; }
   const path = OFFICE_UI + 'customUI14.xml';
-  if (await projectFileExists(path)) { await adnShow({ tab: 'ribbon' }); return; }
+  if (await projectFileExists(path)) { adk.view = 'ribbon'; adk.rib = path; await adkShow(); return; }
   const other = await projectFileExists(OFFICE_UI + 'customUI.xml');
   if (other && !(await confirmDialog('Лента уже есть', 'В надстройке есть лента для Excel 2007 (customUI.xml). Новая customUI14.xml заменит её в Excel 2010 и новее. Создать?', { okLabel: 'Создать' }))) return;
   const name = await promptDialog('Вкладка на ленте', 'Название вкладки:', stemOf(adn.man ? adn.man.file : state.project.name), { okLabel: 'Создать' });
@@ -644,8 +673,7 @@ async function addinRibbon() {
   try {
     await writeFileAt(state.project.handle, path, encodeText(officeRibbonTemplate(name, 'RunMain'), 'utf-8').bytes);
     await treeAfterWrite(path); state.fileIndex = null;
-    await openFileByPath(path);
-    await adnShow({ tab: 'check' });
+    adk.view = 'ribbon'; adk.rib = path; await adkShow({ sel: [0, 0, 0, 0, 0] });
   } catch (e) { toast('Не удалось создать ленту: ' + e.message, 'error', 6000); }
 }
 async function addinReport() {
