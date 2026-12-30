@@ -31,7 +31,7 @@ function openModal({ title, body, buttons = [], width = 440, onOpen, className =
       document.removeEventListener('keydown', onKey, true);
       setTimeout(() => back.remove(), 140);
       resolve(v);
-      if (typeof editor !== 'undefined' && editor && editor.getModel() && !$('.modal-back.show')) setTimeout(() => editor.focus(), 0);
+      if (typeof editor !== 'undefined' && editor && editor.getModel() && !$('.modal-back.show') && !document.body.classList.contains('phone')) setTimeout(() => editor.focus(), 0);
     };
     const head = el('div', { class: 'modal-head' },
       el('div', { class: 'modal-title', text: title }),
@@ -108,59 +108,139 @@ function choiceDialog(title, message, choices) {
 }
 
 /* ---------- Выпадающие и контекстные меню ---------- */
-let openMenuEl = null, openMenuOwner = null;
+let openMenuEl = null, openMenuOwner = null, menuPrevFocus = null;
+const openSubs = []; // открытые вложенные меню, от внешнего к внутреннему
+/** Телефон: меню показываем листом снизу, вложенные — на том же листе с кнопкой «Назад» */
+function uiSheetMode() { return !!(window.matchMedia && window.matchMedia('(max-width: 640px)').matches); }
+function closeSubs(level = 0) { while (openSubs.length > level) { const s = openSubs.pop(); s.menu.remove(); s.row.classList.remove('sub-open'); } }
 function closeMenus() {
-  if (openMenuEl) { openMenuEl.remove(); openMenuEl = null; }
+  const a = document.activeElement, back = openMenuEl && !openMenuEl._back && a && a.closest('.menu') ? menuPrevFocus : null;
+  closeSubs();
+  if (openMenuEl) { (openMenuEl._back || openMenuEl).remove(); openMenuEl = null; }
+  menuPrevFocus = null;
+  if (back && back.isConnected) back.focus({ preventScroll: true }); // фокус — туда, откуда открыли меню
   if (openMenuOwner) { openMenuOwner.classList.remove('open'); openMenuOwner = null; }
 }
-function showMenu(items, { x = 0, y = 0, anchor = null, align = 'left', above = false, owner = null, minWidth } = {}) {
-  closeMenus();
-  const m = el('div', { class: 'menu', role: 'menu' });
-  if (minWidth) m.style.minWidth = minWidth + 'px';
+/** Пункты: { label, icon, key, checked, disabled, danger, badge, run, sub: () => пункты } | { sep } | { header } */
+function menuFill(m, items, level, openSub) {
   const rows = [];
+  let last = null;
   for (const it of items) {
     if (!it) continue;
-    if (it.sep) { m.append(el('div', { class: 'menu-sep' })); continue; }
+    if (it.sep) { if (last && !last.sep) { m.append(el('div', { class: 'menu-sep' })); last = it; } continue; }
+    last = it;
     if (it.header) { m.append(el('div', { class: 'menu-header', text: it.header })); continue; }
-    const row = el('button', { class: 'menu-item' + (it.disabled ? ' disabled' : '') + (it.danger ? ' danger' : ''), role: 'menuitem', type: 'button' },
+    const row = el('button', { class: 'menu-item' + (it.disabled ? ' disabled' : '') + (it.danger ? ' danger' : '') + (it.sub ? ' has-sub' : ''), role: 'menuitem', type: 'button', 'aria-haspopup': it.sub ? 'menu' : null },
       el('span', { class: 'menu-ic', html: it.checked ? icon('check') : (it.icon ? icon(it.icon) : '') }),
       it.badge ? el('span', { class: 'badge', text: it.badge, style: it.badgeColor ? { '--bc': `var(${it.badgeColor})` } : null }) : null,
+      it.swatch ? el('span', { class: 'menu-swatch ' + it.swatch }) : null,
       el('span', { class: 'menu-label', text: it.label }),
-      el('span', { class: 'menu-key', text: it.key || '' }));
+      it.sub ? el('span', { class: 'menu-arrow', html: icon('chevron-right') }) : el('span', { class: 'menu-key', text: it.key || '' }));
+    if (it.badge && it.badgeColor) row.querySelector('.badge').style.setProperty('--bc', `var(${it.badgeColor})`);
     if (it.title) row.title = it.title;
     row.addEventListener('click', e => {
       e.stopPropagation();
       if (it.disabled) return;
+      if (it.sub) { openSub(row, it, true); return; }
       closeMenus();
       if (it.run) setTimeout(() => it.run(), 0);
     });
-    row.addEventListener('mouseenter', () => row.focus({ preventScroll: true }));
+    row._item = it;
     m.append(row); rows.push(row);
   }
+  const tail = m.lastElementChild; if (tail && tail.className === 'menu-sep') tail.remove();
   m.addEventListener('keydown', e => {
     const i = rows.indexOf(document.activeElement);
-    if (e.key === 'ArrowDown') { e.preventDefault(); (rows[(i + 1) % rows.length] || rows[0]).focus(); }
-    else if (e.key === 'ArrowUp') { e.preventDefault(); (rows[(i - 1 + rows.length) % rows.length] || rows[0]).focus(); }
+    const go = d => { for (let k = 1; k <= rows.length; k++) { const r = rows[(i + d * k + rows.length * k) % rows.length] || rows[0]; if (!r.classList.contains('disabled')) { r.focus(); break; } } };
+    if (e.key === 'ArrowDown') { e.preventDefault(); e.stopPropagation(); go(1); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); e.stopPropagation(); go(i < 0 ? 0 : -1); }
+    else if (e.key === 'ArrowRight' && rows[i] && rows[i]._item.sub) { e.preventDefault(); e.stopPropagation(); openSub(rows[i], rows[i]._item, true); }
+    else if (e.key === 'ArrowLeft' && level > 0) { e.preventDefault(); e.stopPropagation(); const r = openSubs[level - 1].row; closeSubs(level - 1); r.focus(); }
     else if (e.key === 'Escape') { e.preventDefault(); closeMenus(); }
   });
+  return rows;
+}
+function showMenu(items, { x = 0, y = 0, anchor = null, align = 'left', above = false, owner = null, minWidth, title = '', focus = false } = {}) {
+  closeMenus();
+  if (uiSheetMode()) { menuSheet(items, title || (owner && owner.textContent.trim()) || ''); if (owner) { owner.classList.add('open'); openMenuOwner = owner; } return openMenuEl; }
+  menuPrevFocus = document.activeElement;
+  const m = el('div', { class: 'menu', role: 'menu' });
+  if (minWidth) m.style.minWidth = minWidth + 'px';
+  const place = (menu, r, side) => {
+    const mw = menu.offsetWidth, mh = menu.offsetHeight, vw = innerWidth, vh = innerHeight;
+    let left, top;
+    if (side) { left = r.right - 3; if (left + mw > vw - 4) left = Math.max(4, r.left - mw + 3); top = Math.min(r.top - 6, vh - mh - 4); }
+    else {
+      left = align === 'right' ? r.right - mw : r.left;
+      top = above ? r.top - mh - 3 : r.bottom + 1;
+      if (top + mh > vh - 4 && r.top - mh - 3 > 4) top = r.top - mh - 3;
+      top = Math.min(top, vh - mh - 4);
+    }
+    menu.style.left = clamp(left, 4, Math.max(4, vw - mw - 4)) + 'px'; menu.style.top = Math.max(4, top) + 'px';
+  };
+  let hoverT = null;
+  const build = (menu, list, level) => {
+    const openSub = (row, it, focusFirst) => {
+      if (openSubs[level] && openSubs[level].row === row) { if (focusFirst) { const f = openSubs[level].menu.querySelector('.menu-item:not(.disabled)'); if (f) f.focus(); } return; }
+      closeSubs(level);
+      const sm = el('div', { class: 'menu menu-sub', role: 'menu' });
+      build(sm, it.sub(), level + 1);
+      document.body.append(sm);
+      openSubs.push({ menu: sm, row });
+      row.classList.add('sub-open');
+      place(sm, row.getBoundingClientRect(), true);
+      if (focusFirst) { const f = sm.querySelector('.menu-item:not(.disabled)'); if (f) f.focus(); }
+    };
+    const rows = menuFill(menu, list, level, openSub);
+    for (const row of rows) row.addEventListener('mouseenter', () => {
+      row.focus({ preventScroll: true });
+      clearTimeout(hoverT);
+      hoverT = setTimeout(() => { if (!openMenuEl || !row.isConnected) return; if (row._item.sub && !row._item.disabled) openSub(row, row._item, false); else closeSubs(level); }, 140);
+    });
+    return rows;
+  };
+  const rows = build(m, items, 0);
   document.body.append(m);
   openMenuEl = m;
   if (owner) { owner.classList.add('open'); openMenuOwner = owner; }
-  const r = anchor ? anchor.getBoundingClientRect() : { left: x, right: x, top: y, bottom: y };
-  const mw = m.offsetWidth, mh = m.offsetHeight, vw = innerWidth, vh = innerHeight;
-  let left = align === 'right' ? r.right - mw : r.left;
-  let top = above ? r.top - mh - 3 : r.bottom + 3;
-  if (top + mh > vh - 4) top = Math.max(4, (anchor ? r.top : y) - mh - 3);
-  if (top < 4) top = 4;
-  left = clamp(left, 4, vw - mw - 4);
-  m.style.left = left + 'px'; m.style.top = top + 'px';
+  place(m, anchor ? anchor.getBoundingClientRect() : { left: x, right: x, top: y, bottom: y }, false);
+  if (focus && rows[0]) rows[0].focus();
   return m;
 }
+/** Меню листом снизу (телефон) */
+function menuSheet(items, title) {
+  const back = el('div', { class: 'sheet-back' });
+  const sheet = el('div', { class: 'menu menu-sheet', role: 'menu' });
+  sheet._back = back;
+  const show = (list, name, up) => {
+    sheet.innerHTML = '';
+    sheet.append(el('div', { class: 'sheet-head' },
+      up ? el('button', { class: 'icon-btn', type: 'button', title: 'Назад', html: icon('chevron-left'), onclick: up }) : null,
+      el('span', { class: 'sheet-title', text: name || 'Меню' }),
+      el('button', { class: 'icon-btn', type: 'button', title: 'Закрыть', html: icon('x'), onclick: () => closeMenus() })));
+    const box = el('div', { class: 'sheet-body' });
+    menuFill(box, list, 0, (row, it) => show(it.sub(), it.label, () => show(list, name, up)));
+    sheet.append(box);
+  };
+  show(items, title, null);
+  back.append(sheet);
+  back.addEventListener('click', e => { if (e.target === back) closeMenus(); });
+  document.body.append(back);
+  openMenuEl = sheet;
+}
 document.addEventListener('mousedown', e => {
-  if (openMenuEl && !openMenuEl.contains(e.target) && (!openMenuOwner || !openMenuOwner.contains(e.target))) closeMenus();
+  if (openMenuEl && !openMenuEl._back && !openMenuEl.contains(e.target) && !openSubs.some(s => s.menu.contains(e.target)) && (!openMenuOwner || !openMenuOwner.contains(e.target))) closeMenus();
 }, true);
-window.addEventListener('blur', () => closeMenus());
-window.addEventListener('resize', () => closeMenus());
+window.addEventListener('blur', () => { if (!openMenuEl || !openMenuEl._back) closeMenus(); });
+window.addEventListener('resize', () => { if (!openMenuEl || !openMenuEl._back) closeMenus(); });
+// меню открыто мышью, фокус ещё в редакторе: стрелки ведут в меню, а не двигают курсор
+document.addEventListener('keydown', e => {
+  if (!openMenuEl || (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') || document.activeElement.closest('.menu')) return;
+  const rows = openMenuEl.querySelectorAll('.menu-item:not(.disabled)');
+  if (!rows.length) return;
+  e.preventDefault(); e.stopPropagation();
+  rows[e.key === 'ArrowDown' ? 0 : rows.length - 1].focus();
+}, true);
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && openMenuEl) { e.preventDefault(); e.stopPropagation(); closeMenus(); } }, true);
 
 /* ---------- Буфер обмена, скачивание ---------- */

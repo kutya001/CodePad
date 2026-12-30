@@ -4,7 +4,7 @@
 
 ## Стек и главные ограничения
 
-- Обычные HTML, CSS и JS **без сборщика и фреймворков**. Модули — `<script>` в `index.html` с **общей глобальной областью**, подключаются слоями: `core → lang → fs → editor → db → ai → git → ui → app`.
+- Обычные HTML, CSS и JS **без сборщика и фреймворков**. Модули — `<script>` в `index.html` с **общей глобальной областью**, подключаются слоями: `core → lang → fs → editor → db → ai → git → design → ui → app`.
 - Библиотеки браузера — только с CDN jsDelivr с точной версией (Monaco 0.52.2, marked, DOMPurify, highlight.js, sql-formatter…). npm — только для проверок и тестов.
 - Интерфейс, комментарии, сообщения, документы — **на русском**. Пользователи — аналитики и разработчики в Кыргызстане (MS SQL, Excel/VBA, Windows-1251).
 - Целевые браузеры — Chrome и Edge. Ключи ИИ и токен GitHub живут только в браузере пользователя; никаких своих серверов.
@@ -27,6 +27,7 @@ npm start           # http://localhost:8080
 | Что | Где |
 |---|---|
 | Устройство, слои, потоки, точки расширения | `docs/ARCHITECTURE.md` |
+| Конструктор HTML: устройство, как добавить блок или страницу | `docs/DESIGNER.md` |
 | План улучшений | `docs/ROADMAP.md` |
 | Правила по темам (подгружаются для своих файлов) | `.claude/rules/`: `architecture`, `code-style`, `testing`, `security`, `pwa-release`, `docs` |
 | Пошаговые сценарии | `.claude/skills/`: `codepad-add-language`, `codepad-add-command`, `codepad-add-ai-provider`, `codepad-new-module`, `codepad-release` |

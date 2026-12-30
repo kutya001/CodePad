@@ -1,8 +1,8 @@
 <!DOCTYPE html>
-<html lang="ru" data-theme="dark">
+<html lang="ru" data-theme="classic">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
   <title>CodePad — редактор кода</title>
   <meta name="description" content="CodePad — редактор SQL, VBA, JSON, Markdown, HTML, CSS и JavaScript в браузере: проекты, ZIP, просмотр страниц и ИИ-помощник">
   <meta name="theme-color" content="#16181d">
@@ -15,19 +15,26 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='1' y='1' width='30' height='30' rx='8' fill='%234f8cff'/%3E%3Cpath d='M12.5 10.5 7.5 16l5 5.5M19.5 10.5l5 5.5-5 5.5' fill='none' stroke='%23fff' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
   <script>
     // тема до загрузки стилей — без мигания
-    try { var s = JSON.parse(localStorage.getItem('codepad.settings') || '{}'); if (s.theme) document.documentElement.dataset.theme = s.theme; } catch (e) { }
+    try { var s = JSON.parse(localStorage.getItem('codepad.settings') || '{}'); if (s.theme && s.ver >= 3) document.documentElement.dataset.theme = s.theme; } catch (e) { }
   </script>
+  <!-- редактор Monaco — самая тяжёлая часть: начинаем качать сразу -->
+  <link rel="preconnect" href="https://cdn.jsdelivr.net">
+  <link rel="preload" as="script" href="https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min/vs/loader.js">
+  <link rel="preload" as="script" href="https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min/vs/editor/editor.main.js">
   <link rel="stylesheet" href="css/theme.css">
   <link rel="stylesheet" href="css/base.css">
   <link rel="stylesheet" href="css/layout.css">
   <link rel="stylesheet" href="css/panels.css">
   <link rel="stylesheet" href="css/preview.css">
+  <link rel="stylesheet" href="css/md-live.css">
+  <link rel="stylesheet" href="css/syntax.css">
+  <link rel="stylesheet" href="css/design.css">
   <link rel="stylesheet" href="css/ai.css">
   <link rel="stylesheet" href="css/git.css">
   <link rel="stylesheet" href="css/db.css">
   <link rel="stylesheet" href="css/db-explorer.css">
-  <link rel="stylesheet" id="hljsLight" href="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.9.0/styles/github.min.css">
-  <link rel="stylesheet" id="hljsDark" href="https://cdn.jsdelivr.net/npm/@highlightjs/cdn-assets@11.9.0/styles/github-dark.min.css" disabled>
+  <link rel="stylesheet" href="css/tour.css">
+  <link rel="stylesheet" href="css/mobile.css">
 </head>
 <body>
   <!-- Меню -->
@@ -73,7 +80,8 @@
             <button class="cp-toggle" id="fifRegex" type="button" title="Регулярное выражение">.*</button>
             <input class="cp-input" id="fifMask" type="text" placeholder="Файлы: *.sql, *.bas, !old/**" spellcheck="false" autocomplete="off" style="flex:1">
           </div>
-          <button class="btn btn-primary btn-sm" id="fifGo" type="button">Найти</button>
+          <div class="fif-row"><input class="cp-input" id="fifReplace" type="text" placeholder="Заменить на…" spellcheck="false" autocomplete="off" style="flex:1"></div>
+          <div class="fif-row"><button class="btn btn-primary btn-sm" id="fifGo" type="button" style="flex:1">Найти</button><button class="btn btn-sm" id="fifReplaceGo" type="button">Заменить всё…</button></div>
         </div>
         <div class="fif-status" id="fifStatus"></div>
         <div class="fif-results" id="fifResults"></div>
@@ -88,9 +96,13 @@
       <div id="notice" class="notice" hidden></div>
       <div id="work" data-view="editor">
         <div id="editorHost"></div>
+        <div class="splitter" id="splitEd" hidden title="Потяните, чтобы изменить размер; двойной щелчок — поровну"></div>
+        <div id="editorSide" hidden></div>
         <div class="splitter" id="splitMd" hidden title="Потяните, чтобы изменить ширину; двойной щелчок — поровну"></div>
         <div id="mdPreview" hidden></div>
+        <div id="mdLive" hidden></div>
         <div id="webPreview" hidden></div>
+        <div id="designer" hidden></div>
         <div id="welcome" hidden></div>
         <div id="diffView" hidden>
           <div class="diff-bar" id="diffBar"></div>
@@ -114,6 +126,10 @@
       <div class="rp-pane" id="paneAi" hidden></div>
     </aside>
   </main>
+
+  <!-- Телефон: нижняя панель и кнопки над клавиатурой -->
+  <div id="mobKeys" hidden></div>
+  <nav id="mobNav" hidden></nav>
 
   <!-- Строка состояния -->
   <footer id="statusbar" class="no-file">
@@ -167,10 +183,15 @@
   <script src="js/core/zip.js"></script>
   <!-- языки: типы файлов и логика SQL, JSON, VBA, Markdown, HTML/CSS/JS (без DOM) -->
   <script src="js/lang/types.js"></script>
+  <script src="js/lang/syntax-grammar.js"></script>
+  <script src="js/lang/syntax.js"></script>
   <script src="js/lang/sql.js"></script>
   <script src="js/lang/json.js"></script>
   <script src="js/lang/vba.js"></script>
+  <script src="js/lang/text-ops.js"></script>
+  <script src="js/lang/smart.js"></script>
   <script src="js/lang/markdown.js"></script>
+  <script src="js/lang/md-edit.js"></script>
   <script src="js/lang/web.js"></script>
   <!-- файлы: кодировки, проекты в браузере, проект, шаблоны -->
   <script src="js/fs/encoding.js"></script>
@@ -180,6 +201,10 @@
   <!-- редактор: вкладки и сессия, подключение языков к Monaco -->
   <script src="js/editor/tabs.js"></script>
   <script src="js/editor/providers.js"></script>
+  <script src="js/editor/typing.js"></script>
+  <script src="js/editor/marks.js"></script>
+  <script src="js/editor/macro.js"></script>
+  <script src="js/editor/split.js"></script>
   <!-- схема базы данных MS SQL -->
   <script src="js/db/schema.js"></script>
   <script src="js/db/ui.js"></script>
@@ -193,18 +218,34 @@
   <!-- GitHub -->
   <script src="js/git/github.js"></script>
   <script src="js/git/panel.js"></script>
+  <!-- визуальный конструктор HTML -->
+  <script src="js/design/model.js"></script>
+  <script src="js/design/kit.js"></script>
+  <script src="js/design/blocks.js"></script>
+  <script src="js/design/pages.js"></script>
+  <script src="js/design/frame.js"></script>
+  <script src="js/design/canvas.js"></script>
+  <script src="js/design/props.js"></script>
+  <script src="js/design/panels.js"></script>
+  <script src="js/design/designer.js"></script>
   <!-- интерфейс: команды, меню и панели, дерево, поиск, структура, просмотр, сравнение, диалоги, установка (PWA) -->
   <script src="js/ui/commands.js"></script>
+  <script src="js/ui/text-tools.js"></script>
   <script src="js/ui/chrome.js"></script>
   <script src="js/ui/tree.js"></script>
   <script src="js/ui/search.js"></script>
   <script src="js/ui/outline.js"></script>
   <script src="js/ui/preview.js"></script>
+  <script src="js/ui/md-assist.js"></script>
+  <script src="js/ui/md-live.js"></script>
+  <script src="js/ui/syntax-themes.js"></script>
   <script src="js/ui/diff.js"></script>
   <script src="js/ui/dialogs.js"></script>
   <script src="js/ui/layout.js"></script>
   <script src="js/ui/projects.js"></script>
   <script src="js/ui/pwa.js"></script>
+  <script src="js/ui/mobile.js"></script>
+  <script src="js/ui/tour.js"></script>
 
   <!-- Monaco Editor (CDN) и запуск -->
   <script src="https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min/vs/loader.js"></script>

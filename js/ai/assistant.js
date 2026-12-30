@@ -499,7 +499,8 @@ function aiRenderMarkdown(text, blocks) {
     blocks.push({ code, lang, path });
     let hl = escHtml(code);
     const hlLang = { vba: 'vbnet', html: 'xml', tsql: 'sql' }[lang] || lang;
-    if (window.hljs && hlLang && hljs.getLanguage(hlLang)) { try { hl = hljs.highlight(code, { language: hlLang, ignoreIllegals: true }).value; } catch { } }
+    const own = syntaxCodeHtml(code, lang); // своя подсветка — как в редакторе
+    if (own) hl = own; else if (window.hljs && hlLang && hljs.getLanguage(hlLang)) { try { hl = hljs.highlight(code, { language: hlLang, ignoreIllegals: true }).value; } catch { } }
     const btn = (act, ic, label, cls = '') => `<button type="button" class="ai-code-btn ${cls}" data-act="${act}" data-i="${i}">${icon(ic)}<span>${label}</span></button>`;
     const head = path
       ? `<span class="ai-code-path">${icon('file-code')}<span>${escHtml(path)}</span></span><span class="flex1"></span>${btn('apply', 'check', 'Применить', 'primary')}${btn('copy', 'copy', '')}`
@@ -507,7 +508,7 @@ function aiRenderMarkdown(text, blocks) {
     return `<div class="ai-code"><div class="ai-code-head">${head}</div><pre><code class="hljs">${hl}</code></pre></div>`;
   };
   const html = window.marked.parser(tokens, { renderer, gfm: true });
-  return window.DOMPurify ? DOMPurify.sanitize(html, { ADD_ATTR: ['data-act', 'data-i', 'target'] }) : html;
+  return window.DOMPurify ? DOMPurify.sanitize(html, { ADD_ATTR: ['data-act', 'data-i', 'target'] }) : escHtml(html);
 }
 function aiHelloView() {
   const box = el('div', { class: 'ai-hello' });

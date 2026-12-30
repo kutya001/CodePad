@@ -1,0 +1,83 @@
+/* ============================================================
+   Телефон и планшет: нижняя панель, кнопки над клавиатурой,
+   меню-листы, окна на весь экран, крупные цели касания
+   ============================================================ */
+
+/* ---------- Меню листом снизу ---------- */
+.sheet-back { position: fixed; inset: 0; z-index: 900; display: flex; align-items: flex-end; background: rgba(5,8,12,.42); animation: sheetFade .16s; }
+.menu.menu-sheet { position: static; width: 100%; max-height: 78%; display: flex; flex-direction: column; padding: 0 0 env(safe-area-inset-bottom); border-radius: 16px 16px 0 0; border-width: 1px 0 0; overflow: hidden; animation: sheetUp .2s cubic-bezier(.2,.8,.2,1); }
+.sheet-head { display: flex; align-items: center; gap: 6px; padding: 8px 8px 8px 16px; border-bottom: 1px solid var(--border); flex: none; }
+.sheet-title { flex: 1; font-size: 15px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sheet-head .icon-btn { width: 40px; height: 40px; }
+.sheet-head .icon-btn .ic { width: 20px; height: 20px; }
+.sheet-body { overflow: auto; padding: 6px 8px 10px; overscroll-behavior: contain; }
+.menu-sheet .menu-item { min-height: 46px; padding: 8px 12px; font-size: 15px; gap: 14px; border-radius: 9px; white-space: normal; }
+.menu-sheet .menu-item:hover, .menu-sheet .menu-item:focus { background: var(--hover); color: var(--text); }
+.menu-sheet .menu-ic { width: 20px; height: 20px; }
+.menu-sheet .menu-ic .ic { width: 19px; height: 19px; }
+.menu-sheet .menu-key { display: none; }
+@keyframes sheetUp { from { transform: translateY(40%); opacity: .4; } }
+@keyframes sheetFade { from { opacity: 0; } }
+
+/* ---------- Нижняя панель и кнопки над клавиатурой ---------- */
+#mobNav { flex: none; display: flex; background: var(--chrome); border-top: 1px solid var(--border); padding-bottom: env(safe-area-inset-bottom); }
+.mn-btn { flex: 1; min-width: 0; height: 52px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; border: 0; background: none; color: var(--text2); font-size: 11px; position: relative; -webkit-tap-highlight-color: transparent; }
+.mn-btn .ic { width: 21px; height: 21px; }
+.mn-btn.on { color: var(--accent); font-weight: 600; }
+.mn-btn:active { background: var(--hover); }
+.mn-count { position: absolute; top: 5px; left: calc(50% + 7px); min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--accent); color: var(--accent-text); font: 700 10px/16px var(--font-ui); }
+#mobKeys { flex: none; display: flex; gap: 5px; padding: 5px 6px; overflow-x: auto; background: var(--chrome); border-top: 1px solid var(--border); scrollbar-width: none; overscroll-behavior-x: contain; }
+#mobKeys::-webkit-scrollbar { display: none; }
+.mk-btn { flex: none; min-width: 42px; height: 40px; display: grid; place-items: center; padding: 0 8px; border: 1px solid var(--border2); border-radius: 8px; background: var(--panel); color: var(--text); font: 600 16px var(--font-mono); -webkit-tap-highlight-color: transparent; }
+.mk-btn:active, .mk-btn.on { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+.mk-btn .ic { width: 18px; height: 18px; }
+.mk-hide { position: sticky; right: -6px; box-shadow: -8px 0 10px var(--chrome); }
+
+/* ---------- Телефон ---------- */
+body.phone { height: var(--vvh, 100dvh); overscroll-behavior: none; }
+.phone #menubar, .phone #statusbar { display: none; }
+.phone #toolbar { height: calc(46px + env(safe-area-inset-top)); padding: env(safe-area-inset-top) 6px 0; gap: 2px; overflow-x: auto; scrollbar-width: none; }
+.phone #toolbar::-webkit-scrollbar { display: none; }
+.phone #rightTools, .phone #mainTools .w2, .phone #mainTools .w3, .phone #mainTools .tb-sep, .phone #mainTools .tb-split, .phone #toolbar > .tb-sep { display: none; }
+.phone .tb-btn { height: 40px; min-width: 40px; padding: 0 9px; }
+.phone .tb-btn .ic { width: 19px; height: 19px; }
+.phone .tb-btn .tb-caret { width: 13px; height: 13px; }
+.phone .type-tools { margin-left: auto; }
+.phone .type-tools .segment { display: none; }
+.phone #tabbar { height: 40px; }
+.phone .tab { padding: 0 4px 0 12px; font-size: 13.5px; }
+.phone .tab-close { width: 34px; height: 34px; }
+.phone .tab-new { width: 42px; }
+.phone #work.side-row #editorSide { min-width: 0; }
+.phone #work[data-view="split"] { flex-direction: column; }
+.phone #work[data-view="split"] > .splitter { width: auto; height: 6px; cursor: row-resize; }
+.phone #work[data-view="split"] #editorHost { min-height: 80px; }
+.phone .monaco-editor textarea.inputarea { font-size: 16px !important; }
+.phone .cp-input, .phone textarea, .phone select { font-size: 16px; }
+.phone .cp-input:not(textarea) { height: 40px; }
+.phone .btn { height: 40px; }
+.phone .btn-sm { height: 36px; }
+.phone .icon-btn { width: 38px; height: 38px; }
+.phone .check { min-height: 40px; }
+.phone .check input { width: 20px; height: 20px; }
+.phone #toasts { right: 10px; left: 10px; bottom: calc(64px + env(safe-area-inset-bottom)); align-items: stretch; }
+.phone #sidebar, .phone #rightPanel, .phone #rightPanel.ai-mode { width: 100% !important; border: 0; padding-top: env(safe-area-inset-top); bottom: calc(53px + env(safe-area-inset-bottom)); }
+.phone .sb-tab, .phone .rp-tab { min-height: 44px; }
+/* окна — на весь экран */
+.phone .modal-back { padding: 0; place-items: end stretch; }
+.phone .modal { width: 100% !important; max-width: 100%; max-height: 94%; border-radius: 16px 16px 0 0; border-width: 1px 0 0; padding-bottom: env(safe-area-inset-bottom); }
+.phone .modal-foot .btn { flex: 1 1 auto; }
+.phone .modal-foot .flex1 { display: none; }
+.phone .palette-back { padding-top: 8px; }
+.phone .palette-hint, .phone .palette-tag { display: none; }
+.phone .palette-row { padding: 11px 10px; white-space: normal; }
+.phone .set-checks { grid-template-columns: 1fr; }
+.phone .wl { padding: 20px 16px; }
+.phone .wl-grid.files { grid-template-columns: repeat(3, 1fr); }
+/* касание: крупнее цели и без «залипающего» наведения */
+@media (pointer: coarse) {
+  .splitter::after { inset: 0 -10px; }
+  .tab-close, .recent-del { opacity: .7; }
+  .menu:not(.menu-sheet) .menu-item { min-height: 38px; }
+  .tree-row { min-height: 36px; }
+}

@@ -25,7 +25,7 @@ const read = f => fs.readFileSync(path.join(ROOT, f), 'utf8');
    Для слоёв из STRICT это правило обязательно (они без DOM-интерфейса и
    тестируются в Node); остальные вызывают друг друга во время работы —
    это допустимо, карта показывает такие связи. */
-const LAYERS = ['core', 'lang', 'fs', 'editor', 'db', 'ai', 'git', 'ui', 'app'];
+const LAYERS = ['core', 'lang', 'fs', 'editor', 'db', 'ai', 'git', 'design', 'ui', 'app'];
 const STRICT = new Set(['core', 'lang']);
 /* Известные исключения: «файл → имя», с причиной */
 const ALLOW = {

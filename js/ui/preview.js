@@ -14,117 +14,213 @@ function applyViewLayout() {
   const mode = kind && t.viewMode !== 'editor' ? t.viewMode : 'editor';
   work.dataset.view = mode;
   const md = $('#mdPreview'), wp = $('#webPreview'), sp = $('#splitMd'), host = $('#editorHost');
-  md.hidden = !(kind === 'md' && mode !== 'editor');
-  wp.hidden = !(kind === 'web' && mode !== 'editor');
+  const live = kind === 'md' && mode === 'live', design = kind === 'web' && mode === 'design';
+  md.hidden = !(kind === 'md' && (mode === 'split' || mode === 'preview'));
+  wp.hidden = !(kind === 'web' && (mode === 'split' || mode === 'preview'));
   sp.hidden = mode !== 'split';
-  host.hidden = mode === 'preview';
+  host.hidden = mode !== 'editor' && mode !== 'split';
   host.style.flex = mode === 'split' ? `0 0 ${(settings.mdSplit * 100).toFixed(2)}%` : '';
+  sideLayout(mode);
   if (editor) editor.layout();
   if (!md.hidden) renderMdPreview(true);
   if (!wp.hidden) renderWebPreview(false);
+  if (live) mdLiveShow(t); else mdLiveHide();
+  if (design) designShow(t); else designHide();
   renderToolbarState();
 }
 
 /* =================== Markdown =================== */
 let mdScrollLock = 0;
-function mdLinkTarget(t, href) {
-  if (!t.path || !state.project) return null;
-  return resolveUrl(t.path, href);
-}
 async function renderMdPreview(force) {
   const t = state.active;
-  if (!t || t.type !== 'md' || t.viewMode === 'editor') return;
+  if (!t || t.type !== 'md' || (t.viewMode !== 'split' && t.viewMode !== 'preview')) return;
   const box = $('#mdPreview');
-  const text = t.model.getValue();
-  if (!force && box._src === text && box._tab === t.id && box._theme === settings.theme) return;
+  const ver = t.model.getVersionId();
+  if (!force && box._ver === ver && box._tab === t.id && box._theme === settings.theme) return;
+  const same = box._tab === t.id && box._theme === settings.theme;
   const keepTop = box._tab === t.id ? box.scrollTop : 0;
-  box._src = text; box._tab = t.id; box._theme = settings.theme;
-  const tpl = document.createElement('template');
-  tpl.innerHTML = mdRender(text);
-  const frag = tpl.content;
-  // заголовкам — id для ссылок вида #раздел
-  const slug = mdSlugger();
-  for (const h of frag.querySelectorAll('h1,h2,h3,h4,h5,h6')) if (!h.id) h.id = slug(h.textContent);
-  // относительные картинки — грузим из проекта
-  for (const img of frag.querySelectorAll('img[src]')) {
-    const src = img.getAttribute('src');
-    if (isRelUrl(src)) { img.dataset.src = src; img.removeAttribute('src'); }
-  }
-  // чек-листы — кликабельные
-  for (const cb of frag.querySelectorAll('input[type=checkbox]')) cb.removeAttribute('disabled');
-  // подсветка кода и Mermaid
-  const mermaids = [];
-  for (const code of frag.querySelectorAll('pre > code')) {
-    const lang = (/language-([\w+#-]+)/.exec(code.className) || [])[1];
-    if (lang === 'mermaid') { const d = document.createElement('div'); d.className = 'mermaid'; d.textContent = code.textContent; code.parentNode.replaceWith(d); mermaids.push(d); continue; }
-    if (window.hljs) { try { if (lang && hljs.getLanguage(lang)) hljs.highlightElement(code); else code.classList.add('hljs'); } catch { } }
-  }
+  box._ver = ver; box._tab = t.id; box._theme = settings.theme;
   let body = box.querySelector('.md-body');
   if (!body) { body = el('div', { class: 'md-body' }); box.append(body); }
-  body.innerHTML = '';
-  body.append(frag);
-  if (!text.trim()) body.append(el('p', { class: 'md-error', style: { color: 'var(--muted)' }, text: 'Документ пуст — начните писать слева, просмотр обновляется сразу.' }));
-  box.scrollTop = keepTop;
+  if (!window.marked) { body.innerHTML = mdRender(''); return; }
+  const text = t.model.getValue();
+  // блоки, текст которых не изменился, остаются на месте — не мигают картинки и схемы, не прыгает прокрутка
+  const pool = new Map();
+  if (same) for (const n of $$('.md-blk', body)) { const k = n._key; if (k != null) { if (!pool.has(k)) pool.set(k, []); pool.get(k).push(n); } }
+  const blocks = mdRenderBlocks(text), fresh = [];
+  const nodes = blocks.map(b => { const old = pool.get(b.key); if (old && old.length) return old.shift(); fresh.push(b); return null; });
+  const made = mdMakeBlocks(fresh);
+  const mermaids = [];
+  let k = 0, cur = body.firstChild;
+  for (const list of pool.values()) for (const n of list) { if (n === cur) cur = cur.nextSibling; n.remove(); }
+  if (!same) { body.innerHTML = ''; cur = null; }
+  blocks.forEach((b, i) => {
+    const n = nodes[i] || made[k++];
+    if (!nodes[i]) { n._key = b.key; mermaids.push(...mdHydrate(n)); }
+    if (n.dataset.line !== String(b.line)) n.dataset.line = b.line;
+    if (n === cur) cur = cur.nextSibling; else body.insertBefore(n, cur);
+  });
+  while (cur) { const x = cur.nextSibling; cur.remove(); cur = x; }
+  // заголовкам — id для ссылок вида #раздел
+  const slug = mdSlugger();
+  for (const h of $$('h1,h2,h3,h4,h5,h6', body)) { const a = h.lastElementChild && h.lastElementChild.classList.contains('md-anchor') ? h.lastElementChild : null; h.id = slug(a ? h.textContent.slice(0, -1) : h.textContent); }
+  if (!text.trim()) body.append(el('p', { class: 'md-error', style: { color: 'var(--muted)' }, text: t.viewMode === 'split' ? 'Документ пуст — начните писать слева, просмотр обновляется сразу.' : 'Документ пуст. Чтобы писать, включите режим «Живой» или «Код».' }));
+  if (!same || fresh.length) box.scrollTop = keepTop;
   resolveMdImages(body, t);
   if (mermaids.length) renderMermaid(mermaids);
+  mdBacklinksSoon();
 }
-const mdPreviewSoon = debounce(() => renderMdPreview(false), 200);
+/** HTML блоков → узлы .md-blk; чистка одним проходом, а при неровной разметке в тексте — поблочно */
+function mdMakeBlocks(blocks) {
+  if (!blocks.length) return [];
+  const tpl = document.createElement('template');
+  const wrap = b => `<div class="md-blk">${b.html()}</div>`;
+  const htmls = blocks.map(wrap);
+  tpl.innerHTML = mdClean(htmls.join(''));
+  const kids = [...tpl.content.childNodes];
+  if (kids.length === blocks.length && kids.every(n => n.nodeType === 1 && n.className === 'md-blk')) return kids;
+  return htmls.map(h => { const d = el('div', { class: 'md-blk' }), x = document.createElement('template'); x.innerHTML = mdClean(h); const f = x.content.firstElementChild; if (f && f.className === 'md-blk' && x.content.childNodes.length === 1) return f; d.append(x.content); return d; });
+}
+const mdBacklinksSoon = debounce(async () => {
+  const t = state.active, box = $('#mdPreview');
+  if (!t || t.type !== 'md' || t.viewMode !== 'preview' || !t.path || !state.project || t.projectId !== state.project.id) { const o = $('.md-backlinks', box); if (o) o.remove(); return; }
+  const list = await mdBacklinks(t.path);
+  const old = $('.md-backlinks', box); if (old) old.remove();
+  if (t !== state.active || !list.length || !box.querySelector('.md-body')) return;
+  box.querySelector('.md-body').after(el('div', { class: 'md-backlinks' }, el('div', { class: 'md-backlinks-h', text: `Ссылаются на эту заметку: ${list.length}` }),
+    ...list.slice(0, 30).map(x => el('button', { type: 'button', onclick: async () => { const n = await openFileByPath(x.path); if (n && n.type === 'md') mdGoLine(n, x.line); } }, el('b', { text: x.path }), el('span', { text: x.text.slice(0, 160) })))));
+}, 700);
+const mdPreviewSoon = debounce(() => renderMdPreview(false), 120);
 async function resolveMdImages(root, t) {
-  for (const img of root.querySelectorAll('img[data-src]')) {
-    const path = t.path && state.project ? resolveUrl(t.path, img.dataset.src) : null;
-    if (!path) { img.classList.add('broken'); img.title = 'Картинка с относительным путём видна, когда файл открыт из проекта: ' + img.dataset.src; continue; }
+  for (const img of root.querySelectorAll('img[data-src]:not([src])')) {
+    let path = state.project ? resolveUrl(t.path || '', img.dataset.src) : null;
+    if (!path) { mdBrokenImage(img, 'Картинка с относительным путём видна, когда файл открыт из проекта: ' + img.dataset.src); continue; }
+    // ![[картинка.png]] ищется по имени во всём проекте
+    if (img.classList.contains('md-embed') && !imgUrlCache.has(path) && !(await projectFileExists(path))) path = await mdFindNote(decodeURIComponent(img.dataset.src), t.path) || path;
     let url = imgUrlCache.get(path);
     if (!url) {
       const bytes = await readProjectBytes(path);
-      if (!bytes) { img.classList.add('broken'); img.title = 'Файл не найден: ' + path; continue; }
+      if (!bytes) { mdBrokenImage(img, 'Файл не найден: ' + path); continue; }
       url = URL.createObjectURL(new Blob([bytes], { type: mimeOf(path) }));
+      if (/svg/.test(mimeOf(path))) { URL.revokeObjectURL(url); url = 'data:image/svg+xml;base64,' + bytesToBase64(bytes); } // blob: с SVG, открытый вкладкой, получил бы права CodePad
       imgUrlCache.set(path, url);
     }
+    img.classList.remove('broken');
     img.src = url;
   }
 }
-let mermaidMod = null;
-async function renderMermaid(nodes) {
-  try {
-    if (!mermaidMod) mermaidMod = (await import(MERMAID_URL)).default;
-    mermaidMod.initialize({ startOnLoad: false, theme: settings.theme === 'dark' ? 'dark' : 'default', securityLevel: 'strict' });
-    for (const n of nodes) {
-      try { const { svg } = await mermaidMod.render('mm' + uid(), n.textContent); n.innerHTML = svg; }
-      catch (e) { n.replaceWith(el('pre', { class: 'md-error', text: 'Ошибка в диаграмме Mermaid: ' + (e.message || e) })); }
-    }
-  } catch (e) { for (const n of nodes) n.replaceWith(el('pre', { class: 'md-error', text: 'Не удалось загрузить Mermaid (нет доступа к интернету?)' })); }
+function mdBrokenImage(img, why) { img.classList.add('broken'); img.title = why; if (!img.alt) img.alt = decodeURIComponent(img.dataset.src); }
+/* Mermaid рисует в iframe-песочнице без доступа к CodePad: библиотека по пути вставляет текст диаграммы в страницу,
+   а файл может быть чужим. Обратно приходит только SVG, и показывается он картинкой — скрипты в ней не работают. */
+const MERMAID_FRAME = `<!DOCTYPE html><meta charset="utf-8"><body><script>
+addEventListener('message', function first(e) {
+  removeEventListener('message', first);
+  var port = e.ports[0];
+  var s = document.createElement('script'); s.textContent = e.data; document.head.append(s);
+  port.onmessage = async function (m) {
+    var d = m.data;
+    try {
+      mermaid.initialize({ startOnLoad: false, theme: d.theme, securityLevel: 'strict' });
+      var r = await mermaid.render('mm' + d.id, d.code), box = document.createElement('div');
+      box.innerHTML = r.svg;
+      var svg = box.querySelector('svg'), vb = (svg.getAttribute('viewBox') || '0 0 600 400').split(/[ ,]+/).map(Number);
+      svg.setAttribute('width', Math.ceil(vb[2])); svg.setAttribute('height', Math.ceil(vb[3])); svg.style.maxWidth = '';
+      port.postMessage({ id: d.id, svg: new XMLSerializer().serializeToString(svg), w: Math.ceil(vb[2]), h: Math.ceil(vb[3]) });
+    } catch (err) { port.postMessage({ id: d.id, error: String(err && err.message || err) }); }
+  };
+  port.postMessage({ ready: !!window.mermaid });
+});
+<\/script>`;
+const mmd = { port: null, wait: new Map(), n: 0 };
+function mermaidPort() {
+  return mmd.port || (mmd.port = (async () => {
+    const lib = await fetch(MERMAID_URL).then(r => { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); });
+    const f = el('iframe', { sandbox: 'allow-scripts', title: 'Диаграммы', tabindex: '-1', 'aria-hidden': 'true', style: { position: 'fixed', left: '-3000px', top: '0', width: '1400px', height: '900px', border: '0', visibility: 'hidden' } });
+    f.srcdoc = MERMAID_FRAME;
+    await new Promise(r => { f.onload = r; document.body.append(f); });
+    const ch = new MessageChannel();
+    const ready = new Promise((ok, no) => {
+      ch.port1.onmessage = e => {
+        if (e.data.ready != null) { if (e.data.ready) ok(); else no(new Error('Mermaid не запустился')); return; }
+        const w = mmd.wait.get(e.data.id); if (w) { mmd.wait.delete(e.data.id); w(e.data); }
+      };
+    });
+    f.contentWindow.postMessage(lib, '*', [ch.port2]);
+    await ready;
+    return ch.port1;
+  })().catch(e => { mmd.port = null; throw e; }));
+}
+async function mermaidSvg(code, theme) {
+  const port = await mermaidPort(), id = ++mmd.n;
+  return new Promise(ok => {
+    mmd.wait.set(id, ok);
+    port.postMessage({ id, code, theme });
+    setTimeout(() => { if (mmd.wait.delete(id)) ok({ error: 'диаграмма рисуется слишком долго' }); }, 15000);
+  });
+}
+async function renderMermaid(nodes, theme) {
+  const look = theme || (settings.theme === 'dark' ? 'dark' : 'default');
+  await Promise.all(nodes.map(async n => {
+    const code = n.textContent;
+    let r;
+    try { r = await mermaidSvg(code, look); }
+    catch { n.replaceWith(el('pre', { class: 'md-error', text: 'Не удалось загрузить Mermaid (нет доступа к интернету?)' })); return; }
+    if (r.error || typeof r.svg !== 'string') { n.replaceWith(el('pre', { class: 'md-error', text: 'Ошибка в диаграмме Mermaid: ' + (r.error || '') })); return; }
+    n.textContent = '';
+    n.append(el('img', { src: 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(r.svg), alt: 'Диаграмма', width: r.w, height: r.h }));
+  }));
 }
 function mdOnPreviewClick(e) {
   const t = state.active;
   if (!t || t.type !== 'md') return;
   const cb = e.target.closest('input[type=checkbox]');
   if (cb) { toggleMdCheckbox(t, cb); return; }
+  const copy = e.target.closest('.md-copy');
+  if (copy) { mdCopyCode(copy); return; }
+  const anchor = e.target.closest('.md-anchor');
+  if (anchor) { e.preventDefault(); const h = anchor.parentNode; copyText(`[${h.textContent.slice(0, -1)}](#${h.id})`).then(() => toast('Ссылка на раздел скопирована', 'ok', 1500)); return; }
   const a = e.target.closest('a[href]');
-  if (!a) return;
-  const href = a.getAttribute('href');
-  e.preventDefault();
-  if (href.startsWith('#')) { const target = document.getElementById(decodeURIComponent(href.slice(1))); if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
-  if (!isRelUrl(href)) { window.open(href, '_blank', 'noopener'); return; }
-  const p = mdLinkTarget(t, href);
-  if (p) openFileByPath(p); else toast('Относительные ссылки работают, когда файл открыт из проекта', 'info');
-}
-function toggleMdCheckbox(t, cb) {
-  const blk = cb.closest('.md-blk');
-  if (!blk) return;
-  const all = [...blk.querySelectorAll('input[type=checkbox]')];
-  const k = all.indexOf(cb);
-  const m = t.model;
-  let n = -1;
-  for (let ln = +blk.dataset.line; ln <= m.getLineCount(); ln++) {
-    const s = m.getLineContent(ln);
-    const mm = /^(\s*(?:[-*+]|\d+[.)])\s+\[)([ xX])\]/.exec(s);
-    if (!mm) continue;
-    if (++n === k) {
-      const col = mm[1].length + 1;
-      m.pushEditOperations([], [{ range: new monaco.Range(ln, col, ln, col + 1), text: mm[2] === ' ' ? 'x' : ' ' }], () => null);
+  if (a) {
+    e.preventDefault();
+    const href = a.getAttribute('href');
+    if (a.dataset.wiki) { mdFollow(t, { kind: 'wiki', target: a.dataset.wiki }); return; }
+    if (href.startsWith('#')) {
+      const id = href.slice(1); let dec = id; try { dec = decodeURIComponent(id); } catch { }
+      const target = [...$('#mdPreview').querySelectorAll('[id]')].find(n => n.id === id || n.id === dec);
+      if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
       return;
     }
+    mdFollow(t, { kind: 'url', target: href });
+    return;
   }
+  const tag = e.target.closest('.md-tag[data-tag]');
+  if (tag && state.project) { mdSearchTag(tag.dataset.tag); return; }
+  const img = e.target.closest('img');
+  if (img && img.src && !img.classList.contains('broken')) mdZoomImage(img.src, img.alt);
+}
+/** Щелчок по #тегу — поиск по файлам проекта */
+function mdSearchTag(tag) { runCmd('findInFiles'); $('#fifQuery').value = '#' + tag; $('#fifGo').click(); }
+/** Двойной щелчок в просмотре — править этот блок: в «Просмотре» открывается «Живой» режим, рядом с кодом — строка в редакторе */
+function mdOnPreviewDblClick(e) {
+  const t = state.active, blk = e.target.closest('.md-blk');
+  if (!t || t.type !== 'md' || !blk || e.target.closest('a,input,button,summary,img')) return;
+  const line = +blk.dataset.line;
+  getSelection().removeAllRanges();
+  if (t.viewMode === 'split') { revealLine(line); return; }
+  setViewMode('live');
+  mdLiveEditLine(line);
+}
+function toggleMdCheckbox(t, cb) {
+  if (t.readOnly) { cb.checked = !cb.checked; toast('Файл открыт только для чтения', 'info', 2200); return; }
+  const blk = cb.closest('.md-blk');
+  if (!blk) return;
+  const k = [...blk.querySelectorAll('input[type=checkbox]')].indexOf(cb);
+  const p = mdTaskAt(t.model.getLinesContent(), +blk.dataset.line - 1, k);
+  if (!p) return;
+  const [l, c] = p, on = t.model.getLineContent(l + 1)[c] !== ' ';
+  t.model.pushStackElement();
+  t.model.pushEditOperations([], [{ range: new monaco.Range(l + 1, c + 1, l + 1, c + 2), text: on ? ' ' : 'x' }], () => null);
+  t.model.pushStackElement();
 }
 /** Синхронная прокрутка: редактор → просмотр */
 function syncPreviewFromEditor() {
@@ -160,6 +256,8 @@ function syncEditorFromPreview() {
   editor.setScrollTop(line <= 1 && box.scrollTop < 4 ? 0 : editor.getTopForLineNumber(line));
 }
 
+/** Имя файла → относительная ссылка. «./» и кодирование частей: имя вида «javascript:…» не должно стать адресом со схемой */
+const mdFileHref = p => (/^\.\.?\//.test(p) ? '' : './') + p.split('/').map(encodeURIComponent).join('/');
 /** Экспорт Markdown в HTML / печать */
 async function mdExport(print) {
   const t = state.active;
@@ -168,21 +266,33 @@ async function mdExport(print) {
   tpl.innerHTML = mdRender(t.model.getValue());
   const slug = mdSlugger();
   for (const h of tpl.content.querySelectorAll('h1,h2,h3,h4,h5,h6')) if (!h.id) h.id = slug(h.textContent);
-  for (const code of tpl.content.querySelectorAll('pre > code')) { const lang = (/language-([\w+#-]+)/.exec(code.className) || [])[1]; if (window.hljs && lang && hljs.getLanguage(lang)) try { hljs.highlightElement(code); } catch { } }
+  const mermaids = mdHydrate(tpl.content, { exp: true });
+  await mdMath(tpl.content, true);
+  if (mermaids.length) await renderMermaid(mermaids, 'default');
+  for (const a of tpl.content.querySelectorAll('a[data-wiki]')) { // заметка → обычная ссылка на файл
+    const [n, sec] = a.dataset.wiki.split('#'), p = n && state.project ? await mdFindNote(n, t.path) : null;
+    a.setAttribute('href', (n ? mdFileHref(p ? mdRelPath(t.path, p) : n + '.md') : '') + (sec ? '#' + encodeURIComponent(mdSlugger()(sec)) : ''));
+  }
   for (const img of tpl.content.querySelectorAll('img[src]')) {
     const src = img.getAttribute('src');
-    if (!isRelUrl(src) || !t.path || !state.project) continue;
-    const p = resolveUrl(t.path, src), bytes = await readProjectBytes(p);
+    if (!isRelUrl(src) || !state.project) continue;
+    let p = resolveUrl(t.path || '', src);
+    if (img.classList.contains('md-embed') && !(await projectFileExists(p))) p = await mdFindNote(decodeURIComponent(src), t.path) || p;
+    const bytes = await readProjectBytes(p);
     if (bytes) img.setAttribute('src', 'data:' + mimeOf(p) + ';base64,' + bytesToBase64(bytes));
   }
   const wrap = document.createElement('div'); wrap.append(tpl.content);
   const title = (mdHeadings(t.model.getValue())[0] || {}).text || stemOf(t.name);
-  const hl = `<link rel="stylesheet" href="${CDN}@highlightjs/cdn-assets@11.9.0/styles/github.min.css">`;
+  const hl = `<style>${syntaxExportCss(wrap.innerHTML)}</style>`;
   const html = `<!DOCTYPE html>\n<html lang="ru">\n<head>\n<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">\n<title>${escHtml(title)}</title>\n${hl}\n<style>${MD_EXPORT_CSS}</style>\n</head>\n<body>\n<article class="markdown-body">\n${wrap.innerHTML}\n</article>\n</body>\n</html>\n`;
   if (print) {
     const w = window.open('', '_blank');
     if (!w) { toast('Браузер заблокировал новое окно — разрешите всплывающие окна для этого сайта', 'warn', 5000); return; }
-    w.document.open(); w.document.write(html.replace('</body>', '<script>window.onload=function(){setTimeout(function(){window.print()},300)}<\/script></body>')); w.document.close();
+    w.document.open(); // окно печати работает с правами CodePad — скрипты в нём запрещены целиком, печать запускаем отсюда
+    w.opener = null;
+    w.document.write(html.replace('<head>', `<head>\n<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src * data: blob:; style-src 'unsafe-inline' https://cdn.jsdelivr.net; font-src https://cdn.jsdelivr.net data:; form-action 'none'">`));
+    w.document.close();
+    setTimeout(() => { try { w.focus(); w.print(); } catch { /* окно закрыли */ } }, 500);
     return;
   }
   await saveGenerated(stemOf(t.name) + '.html', new Blob([html], { type: 'text/html' }), [{ description: 'Веб-страница', accept: { 'text/html': ['.html'] } }]);
@@ -251,7 +361,7 @@ function toggleConsole(force) {
   web.consoleOpen = force != null ? force : !web.consoleOpen;
   LS.set('wpConsole', web.consoleOpen);
   const t = state.active;
-  if (web.consoleOpen && t && previewKind(t) === 'web' && t.viewMode === 'editor') setViewMode('split');
+  if (web.consoleOpen && t && previewKind(t) === 'web' && (t.viewMode === 'editor' || t.viewMode === 'design')) setViewMode('split');
   applyConsoleVisibility();
   if (web.consoleOpen) setTimeout(() => { const i = $('#wpcInput'); if (i && !$('#webPreview').hidden) i.focus(); }, 30);
 }
@@ -259,7 +369,7 @@ function setPreviewWidth(w) {
   web.width = w; LS.set('wpWidth', w);
   applyPreviewWidth();
   const t = state.active;
-  if (t && previewKind(t) === 'web' && t.viewMode === 'editor') setViewMode('split');
+  if (t && previewKind(t) === 'web' && (t.viewMode === 'editor' || t.viewMode === 'design')) setViewMode('split');
 }
 function applyPreviewWidth() {
   const st = $('#wpStage'), fr = $('#wpFrame');
@@ -329,7 +439,7 @@ const noIo = { readText: async () => null, readBytes: async () => null };
 async function renderWebPreview(force) {
   const t = state.active;
   const wp = $('#webPreview');
-  if (!t || previewKind(t) !== 'web' || t.viewMode === 'editor' || wp.hidden) return;
+  if (!t || previewKind(t) !== 'web' || t.viewMode === 'editor' || t.viewMode === 'design' || wp.hidden) return;
   const build = ++web.building;
   const empty = $('#wpEmpty'), frame = $('#wpFrame'), pageBtn = $('#wpPage');
   // режим «выполнить скрипт отдельно»
@@ -373,7 +483,7 @@ function webOnContentChange(tab) {
   const related = (tab === web.pageTab) || (tab.path && web.deps.has(tab.path)) || (tab.type === 'js' && web.script === tab.id);
   if (related) web.fresh = false;
   const t = state.active;
-  if (!t || previewKind(t) !== 'web' || t.viewMode === 'editor' || $('#webPreview').hidden) return;
+  if (!t || previewKind(t) !== 'web' || t.viewMode === 'editor' || t.viewMode === 'design' || $('#webPreview').hidden) return;
   if (!related && !(tab === t && tab.type === 'html')) return;
   web.fresh = false;
   if (settings.webAutoRefresh) webRenderSoon();
@@ -394,7 +504,7 @@ function jsRunStandalone(t) {
   if (!t || t.type !== 'js') return;
   web.script = t.id;
   if (!web.consoleOpen) { web.consoleOpen = true; LS.set('wpConsole', true); }
-  if (t.viewMode === 'editor') { t.viewMode = 'split'; applyViewLayout(); }
+  if (t.viewMode !== 'split') { t.viewMode = 'split'; applyViewLayout(); }
   applyConsoleVisibility();
   renderWebPreview(true);
 }
@@ -438,7 +548,9 @@ async function webOpenInBrowser(t) {
   try {
     const r = await buildStandalone(t);
     if (!r) { w.close(); return; }
-    const url = URL.createObjectURL(new Blob([r.html], { type: 'text/html' }));
+    // страница может быть чужой: показываем в песочнице, без доступа к ключам и файлам CodePad
+    const inner = r.html.replace(/<head[^>]*>/i, m => m + '<script>' + WEB_STORAGE_SHIM + '</' + 'script>');
+    const url = URL.createObjectURL(new Blob([`<!DOCTYPE html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escHtml(r.name)}</title><style>html,body{margin:0;height:100%}iframe{display:block;border:0;width:100%;height:100%}</style><iframe sandbox="allow-scripts allow-forms allow-modals allow-popups allow-popups-to-escape-sandbox allow-downloads" allow="fullscreen" srcdoc="${escHtml(inner)}"></iframe>`], { type: 'text/html' }));
     w.location.href = url;
     setTimeout(() => URL.revokeObjectURL(url), 60000);
   } catch (e) { w.close(); toast('Не удалось открыть: ' + e.message, 'error'); }

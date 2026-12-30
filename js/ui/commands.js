@@ -8,12 +8,16 @@ function runCmd(id, ...args) {
   if (!c) return;
   if (c.needsTab && !state.active) { toast('Нет открытого файла', 'warn', 1500); return; }
   try {
-    const r = c.run(...args);
+    if (side.focused && sideRunCmd(c)) return;
+    macroOnCmd(id);
+    macro.depth++; // то, что команда делает внутри, в макрос отдельно не пишется
+    let r;
+    try { r = c.run(...args); } finally { macro.depth--; }
     if (r && r.catch) r.catch(e => { console.error(e); toast(e.message || String(e), 'error', 5000); });
     return r;
   } catch (e) { console.error(e); toast(e.message || String(e), 'error', 5000); }
 }
-const trig = id => () => { if (!state.active || !editor.getModel()) return; editor.focus(); editor.trigger('codepad', id, null); };
+const trig = id => Object.assign(() => { if (!state.active || !editor.getModel()) return; if (mdLiveOn() && mdLiveTrig(id)) return; editor.focus(); editor.trigger('codepad', id, null); }, { trig: true });
 const kbd = s => isMac ? s.replace(/Ctrl/g, '⌘').replace(/Alt/g, '⌥') : s;
 
 /* ---------- Правки текста ---------- */
@@ -30,7 +34,8 @@ function replaceAllText(text, label = 'codepad') {
 }
 function transformSelOrAll(fn, label) {
   const model = editor.getModel(); if (!model) return;
-  const sel = editor.getSelection();
+  if (mdLiveApply(t => fn(t, true), { whole: true })) return;
+  const sel = mdLiveOn() ? null : editor.getSelection(); // в «Живом» режиме выделение Monaco устарело
   if (sel && !sel.isEmpty()) {
     const r = fn(model.getValueInRange(sel), true);
     if (r == null) return;
@@ -45,6 +50,7 @@ function transformSelOrAll(fn, label) {
 }
 function insertSnippet(body) {
   if (!state.active) return;
+  if (mdLiveOn()) { mdLiveSnippet(body); return; }
   editor.focus();
   const c = editor.getContribution('snippetController2');
   if (c) c.insert(body); else editor.trigger('codepad', 'type', { text: body.replace(/\$\{\d+:?([^}]*)\}|\$\d/g, '$1') });
@@ -52,6 +58,7 @@ function insertSnippet(body) {
 function eolStr() { return state.active && state.active.eol === 'CRLF' ? '\r\n' : '\n'; }
 function revealOffset(offset, length = 0) {
   const m = editor.getModel(); if (!m) return;
+  if (mdLiveOn()) { mdLiveReveal(m.getPositionAt(offset).lineNumber); return; }
   const a = m.getPositionAt(offset), b = m.getPositionAt(offset + length);
   const r = new monaco.Range(a.lineNumber, a.column, b.lineNumber, b.column);
   editor.setSelection(r); editor.revealRangeInCenterIfOutsideViewport(r); editor.focus();
@@ -59,6 +66,7 @@ function revealOffset(offset, length = 0) {
 function revealLine(line, select = false) {
   const m = editor.getModel(); if (!m) return;
   line = clamp(line, 1, m.getLineCount());
+  if (mdLiveOn()) { mdLiveReveal(line); return; }
   const col = m.getLineFirstNonWhitespaceColumn(line) || 1;
   if (select) editor.setSelection(new monaco.Range(line, col, line, m.getLineMaxColumn(line)));
   else editor.setPosition({ lineNumber: line, column: col });
@@ -76,12 +84,13 @@ function sortLines(desc) {
 }
 function uniqueLines() {
   let removed = 0;
-  transformSelOrAll(t => {
+  const one = t => {
     const nl = t.includes('\r\n') ? '\r\n' : '\n';
     const seen = new Set(), out = [];
     for (const l of t.split(/\r\n|\n/)) { if (l.trim() && seen.has(l)) { removed++; continue; } seen.add(l); out.push(l); }
-    return out.join(nl);
-  }, 'unique');
+    return removed ? out.join(nl) : null; // повторов нет — текст не трогаем
+  };
+  transformSelOrAll(one, 'unique');
   toast(removed ? `Удалено повторов: ${removed}` : 'Повторяющихся строк нет', removed ? 'ok' : 'info', 1600);
 }
 function cycleTab(d) {
@@ -96,11 +105,14 @@ function setFontSize(n) {
 function setViewMode(mode) {
   const t = state.active; if (!t || !VIEW_TYPES.has(t.type)) return;
   if (mode === 'preview' && (t.type === 'css' || t.type === 'js')) mode = 'split';
+  if (mode === 'live' && t.type !== 'md' || mode === 'design' && t.type !== 'html') return;
+  const topLine = t.type === 'md' && t.viewMode !== mode ? mdTopLine(t) : 0;
   t.viewMode = mode;
   if (t.type === 'md') settings.mdMode = mode; else if (t.type === 'html') settings.webMode = mode;
   saveSettings();
   applyViewLayout(); renderToolbarState(); saveSessionSoon();
-  if (mode !== 'preview') editor.focus();
+  if (topLine) mdRestoreTop(t, topLine);
+  if (VIEW_WITH_EDITOR.has(mode)) editor.focus();
 }
 
 /* ---------- Файл / правка / поиск / вид ---------- */
@@ -152,7 +164,7 @@ cmd('gotoLine', 'Перейти к строке…', trig('editor.action.gotoLin
 cmd('gotoSymbol', 'Перейти к процедуре / объекту…', trig('editor.action.quickOutline'), { needsTab: true });
 cmd('quickOpen', 'Перейти к файлу…', () => quickOpen());
 cmd('selectAllOcc', 'Выделить все вхождения', trig('editor.action.selectHighlights'), { needsTab: true });
-cmd('palette', 'Палитра команд', () => { if (!state.active) { quickOpen(); return; } editor.focus(); editor.trigger('codepad', 'editor.action.quickCommand', null); });
+cmd('palette', 'Палитра команд', () => commandPalette());
 cmd('toggleSidebar', 'Панель проекта', () => { settings.sidebar = !settings.sidebar; saveSettings(); applyLayout(); });
 cmd('toggleRight', 'Панель структуры', () => { if (settings.rightPanel && settings.rightTab !== 'outline') { showRightTab('outline'); return; } settings.rightPanel = !settings.rightPanel; saveSettings(); applyLayout(); if (settings.rightPanel) showRightTab('outline'); });
 cmd('wordWrap', 'Перенос строк', () => { settings.wordWrap = !settings.wordWrap; saveSettings(); applyEditorOptions(); renderToolbarState(); });
@@ -353,6 +365,7 @@ function vbaCommentLines(add) {
 
 /* ---------- Markdown ---------- */
 function mdWrap(left, right = left, placeholder = 'текст') {
+  if (mdLiveOn()) { mdLiveWrap(left, right, placeholder); return; }
   const m = editor.getModel(), sels = editor.getSelections();
   const edits = [], newSel = [];
   for (const s of sels) {
@@ -370,31 +383,17 @@ function mdWrap(left, right = left, placeholder = 'текст') {
   editor.focus();
 }
 function mdLinePrefix(kind) {
+  if (mdLiveOn()) { mdLivePrefix(kind); return; }
   const m = editor.getModel(), sel = editor.getSelection();
   const s = sel.startLineNumber, e = sel.endColumn === 1 && sel.endLineNumber > s ? sel.endLineNumber - 1 : sel.endLineNumber;
   const lines = [];
   for (let l = s; l <= e; l++) lines.push(m.getLineContent(l));
-  const re = { h: /^\s{0,3}#{1,6}\s+/, ul: /^(\s*)[-*+]\s+(?!\[[ xX]\]\s)/, ol: /^(\s*)\d+[.)]\s+/, task: /^(\s*)[-*+]\s+\[[ xX]\]\s+/, quote: /^\s*>\s?/ };
-  let out;
-  if (kind.startsWith('h')) {
-    const lvl = +kind.slice(1), pre = '#'.repeat(lvl) + ' ';
-    out = lines.map(l => { const mm = /^\s{0,3}(#{1,6})\s+/.exec(l); if (mm && mm[1].length === lvl) return l.replace(re.h, ''); return pre + l.replace(re.h, ''); });
-  } else {
-    const r = re[kind];
-    const all = lines.filter(l => l.trim()).every(l => r.test(l));
-    let n = 1;
-    out = lines.map(l => {
-      if (!l.trim() && lines.length > 1) return l;
-      if (all) return l.replace(r, '$1').replace(/^\s*>\s?/, '');
-      const ind = (/^\s*/.exec(l)[0]);
-      const body = l.replace(re.task, '$1').replace(re.ul, '$1').replace(re.ol, '$1').replace(re.quote, '').trimStart();
-      return ind + { ul: '- ', ol: (n++) + '. ', task: '- [ ] ', quote: '> ' }[kind] + body;
-    });
-  }
   const range = new monaco.Range(s, 1, e, m.getLineMaxColumn(e));
-  editor.pushUndoStop(); editor.executeEdits('md-prefix', [{ range, text: out.join(eolStr()) }]); editor.pushUndoStop();
+  editor.pushUndoStop(); editor.executeEdits('md-prefix', [{ range, text: mdPrefixLines(lines, kind).join(eolStr()) }]); editor.pushUndoStop();
   editor.focus();
 }
+/** Выделенный текст документа Markdown — в редакторе или в «Живом» режиме */
+const mdSelText = () => mdLiveOn() ? mdLiveSelText() : editor.getModel().getValueInRange(editor.getSelection());
 cmd('mdH1', 'Markdown: Заголовок 1', () => mdLinePrefix('h1'), { needsTab: true });
 cmd('mdH2', 'Markdown: Заголовок 2', () => mdLinePrefix('h2'), { needsTab: true });
 cmd('mdH3', 'Markdown: Заголовок 3', () => mdLinePrefix('h3'), { needsTab: true });
@@ -402,21 +401,33 @@ cmd('mdBold', 'Markdown: Жирный', () => mdWrap('**', '**', 'жирный')
 cmd('mdItalic', 'Markdown: Курсив', () => mdWrap('*', '*', 'курсив'), { needsTab: true });
 cmd('mdStrike', 'Markdown: Зачёркнутый', () => mdWrap('~~', '~~', 'зачёркнутый'), { needsTab: true });
 cmd('mdCode', 'Markdown: Код в строке', () => mdWrap('`', '`', 'код'), { needsTab: true });
+/** Блок (код, выноска) посреди строки в «Коде» начинается с нового абзаца */
+const mdBlockLead = () => { if (mdLiveOn()) return ''; const p = editor.getSelection().getStartPosition(); return editor.getModel().getLineContent(p.lineNumber).slice(0, p.column - 1).trim() ? '\n\n' : ''; };
+cmd('mdHighlight', 'Markdown: Выделить маркером (==текст==)', () => mdWrap('==', '==', 'важное'), { needsTab: true });
 cmd('mdUl', 'Markdown: Маркированный список', () => mdLinePrefix('ul'), { needsTab: true });
 cmd('mdOl', 'Markdown: Нумерованный список', () => mdLinePrefix('ol'), { needsTab: true });
 cmd('mdTask', 'Markdown: Чек-лист', () => mdLinePrefix('task'), { needsTab: true });
 cmd('mdQuote', 'Markdown: Цитата', () => mdLinePrefix('quote'), { needsTab: true });
 cmd('mdLink', 'Markdown: Ссылка', () => {
-  const t = editor.getModel().getValueInRange(editor.getSelection());
+  const t = mdSelText();
   if (t && /^https?:\/\//.test(t)) insertSnippet('[${1:текст ссылки}](' + t.replace(/[$}\\]/g, '\\$&') + ')');
   else insertSnippet('[' + (t ? t.replace(/[$}\\]/g, '\\$&') : '${1:текст ссылки}') + '](${2:https://})');
 }, { needsTab: true });
 cmd('mdImage', 'Markdown: Картинка', () => insertSnippet('![${1:описание}](${2:images/картинка.png})'), { needsTab: true });
 cmd('mdCodeBlock', 'Markdown: Блок кода', () => {
-  const t = editor.getModel().getValueInRange(editor.getSelection());
-  insertSnippet('```${1:sql}\n' + (t ? t.replace(/[$}\\]/g, '\\$&') : '$0') + '\n```\n');
+  const t = mdSelText();
+  insertSnippet(mdBlockLead() + '```${1:sql}\n' + (t ? t.replace(/[$}\\]/g, '\\$&') : '$0') + '\n```\n');
 }, { needsTab: true });
 cmd('mdHr', 'Markdown: Горизонтальная линия', () => insertSnippet('\n---\n\n'), { needsTab: true });
+cmd('mdWikiLink', 'Markdown: Ссылка на заметку [[…]]', () => { const t = mdSelText(); insertSnippet('[[' + (t ? t.replace(/[$}\\]/g, '\\$&') : '${1:Заметка}') + ']]'); }, { needsTab: true });
+cmd('mdCallout', 'Markdown: Выноска (заметка, внимание, совет)', () => { const t = mdSelText(); insertSnippet(mdBlockLead() + '> [!${1:note}] ${2:Заголовок}\n> ' + (t ? t.replace(/[$}\\]/g, '\\$&').replace(/\n/g, '\n> ') : '${3:Текст}') + '\n'); }, { needsTab: true });
+cmd('mdMath', 'Markdown: Формула', () => { const t = mdSelText(); insertSnippet('$' + (t ? t.replace(/[$}\\]/g, '\\$&') : '${1:E = mc^2}') + '$'); }, { needsTab: true });
+cmd('mdFootnote', 'Markdown: Сноска', () => {
+  const m = state.active.model, nums = [...m.getValue().matchAll(/\[\^(\d+)\]/g)].map(x => +x[1]), n = nums.length ? Math.max(...nums) + 1 : 1;
+  insertSnippet(`[^${n}]`);
+  const last = m.getLineCount(), txt = m.getLineContent(last);
+  m.pushEditOperations([], [{ range: new monaco.Range(last, txt.length + 1, last, txt.length + 1), text: (txt.trim() ? '\n\n' : '\n').replace(/^\n$/, /^\[\^/.test(last > 1 ? m.getLineContent(last - 1) : '') ? '' : '\n') + `[^${n}]: Текст сноски` }], () => null);
+}, { needsTab: true });
 cmd('mdTable', 'Markdown: Вставить таблицу…', () => openTablePicker(), { needsTab: true });
 cmd('mdTableFormat', 'Markdown: Выровнять таблицу', () => {
   const m = editor.getModel(), p = editor.getPosition();
@@ -442,12 +453,16 @@ cmd('mdToc', 'Markdown: Вставить / обновить оглавление
 cmd('viewEditor', 'Вид: только редактор', () => setViewMode('editor'), { needsTab: true });
 cmd('viewSplit', 'Вид: редактор и просмотр рядом', () => setViewMode('split'), { needsTab: true });
 cmd('viewPreview', 'Вид: только просмотр', () => setViewMode('preview'), { needsTab: true });
-cmd('viewCycle', 'Переключить режим просмотра', () => { const t = state.active; if (t && VIEW_TYPES.has(t.type)) setViewMode(t.type === 'css' || t.type === 'js' ? (t.viewMode === 'editor' ? 'split' : 'editor') : { editor: 'split', split: 'preview', preview: 'editor' }[t.viewMode]); }, { needsTab: true });
+cmd('viewLive', 'Вид: живой — смотреть и править сразу', () => setViewMode('live'), { needsTab: true });
+cmd('viewDesign', 'Вид: конструктор страницы', () => setViewMode('design'), { needsTab: true });
+/** Порядок режимов просмотра для типа файла */
+function viewModesFor(type) { return { md: ['editor', 'live', 'split', 'preview'], html: ['editor', 'design', 'split', 'preview'], css: ['editor', 'split'], js: ['editor', 'split'] }[type] || ['editor']; }
+cmd('viewCycle', 'Переключить режим просмотра', () => { const t = state.active; if (!t || !VIEW_TYPES.has(t.type)) return; const m = viewModesFor(t.type); setViewMode(m[(m.indexOf(t.viewMode) + 1) % m.length]); }, { needsTab: true });
 cmd('mdExportHtml', 'Markdown: Экспорт в HTML', () => mdExport(false), { needsTab: true });
 cmd('mdPrint', 'Markdown: Печать / PDF', () => mdExport(true), { needsTab: true });
 
 /* ---------- Веб: HTML / CSS / JS ---------- */
-cmd('webRefresh', 'Веб: Обновить просмотр', () => { web.script = null; web.fresh = false; if (state.active && state.active.viewMode === 'editor') setViewMode('split'); else renderWebPreview('reload'); }, { needsTab: true });
+cmd('webRefresh', 'Веб: Обновить просмотр', () => { web.script = null; web.fresh = false; if (state.active && (state.active.viewMode === 'editor' || state.active.viewMode === 'design')) setViewMode('split'); else renderWebPreview('reload'); }, { needsTab: true });
 cmd('webOpenTab', 'Веб: Открыть страницу в новой вкладке браузера', () => webOpenInBrowser(state.active), { needsTab: true });
 cmd('webConsole', 'Веб: Консоль', () => toggleConsole(), { needsTab: true });
 cmd('webExportSingle', 'Веб: Скачать страницу одним HTML-файлом', () => webExportSingle(state.active), { needsTab: true });
@@ -492,9 +507,11 @@ cmd('aiWide', 'ИИ: Чат на всё окно', () => aiToggleWide());
 cmd('memMigrate', 'ИИ: Перенести память в папку AI', () => memMigrate());
 
 /* ---------- Наборы инструментов по типам ---------- */
-const VIEW_SEGMENT = full => ({
+const VIEW_SEGMENT = (full, special) => ({
   segment: [
-    { cmd: 'viewEditor', icon: 'pencil', label: 'Редактор', active: t => t.viewMode === 'editor' },
+    { cmd: 'viewEditor', icon: 'code', label: 'Код', active: t => t.viewMode === 'editor' },
+    special === 'live' ? { cmd: 'viewLive', icon: 'pencil', label: 'Живой', active: t => t.viewMode === 'live' } : null,
+    special === 'design' ? { cmd: 'viewDesign', icon: 'layout', label: 'Конструктор', active: t => t.viewMode === 'design' } : null,
     { cmd: 'viewSplit', icon: 'columns', label: 'Рядом', active: t => t.viewMode === 'split' },
     full ? { cmd: 'viewPreview', icon: 'eye', label: 'Просмотр', active: t => t.viewMode === 'preview' } : null,
   ].filter(Boolean)
@@ -524,11 +541,11 @@ const TOOLBARS = {
     { icon: 'database', label: 'База', show: true, title: 'Схема базы данных: подсказки таблиц и столбцов, проверка имён, помощь ИИ', menuOnly: () => dbMenu() },
   ],
   md: [
-    VIEW_SEGMENT(true),
+    VIEW_SEGMENT(true, 'live'),
     { sep: true },
     { cmd: 'mdH1', text: 'H1', title: 'Заголовок 1' }, { cmd: 'mdH2', text: 'H2', title: 'Заголовок 2' }, { cmd: 'mdH3', text: 'H3', title: 'Заголовок 3' },
     { cmd: 'mdBold', icon: 'bold', title: 'Жирный (**текст**)' }, { cmd: 'mdItalic', icon: 'italic', title: 'Курсив (*текст*)' },
-    { cmd: 'mdStrike', icon: 'strike', title: 'Зачёркнутый (~~текст~~)' }, { cmd: 'mdCode', icon: 'code', title: 'Код в строке (`код`)' },
+    { cmd: 'mdStrike', icon: 'strike', title: 'Зачёркнутый (~~текст~~)' }, { cmd: 'mdCode', icon: 'code', title: 'Код в строке (`код`)' }, { cmd: 'mdHighlight', icon: 'highlighter', title: 'Маркер (==текст==)' },
     { sep: true },
     { cmd: 'mdUl', icon: 'list', title: 'Маркированный список' }, { cmd: 'mdOl', icon: 'list-ordered', title: 'Нумерованный список' },
     { cmd: 'mdTask', icon: 'check-square', title: 'Чек-лист (- [ ])' }, { cmd: 'mdQuote', icon: 'quote', title: 'Цитата' },
@@ -536,6 +553,7 @@ const TOOLBARS = {
     { cmd: 'mdLink', icon: 'link', title: 'Ссылка' }, { cmd: 'mdImage', icon: 'image', title: 'Картинка' }, { cmd: 'mdCodeBlock', icon: 'code-block', title: 'Блок кода' },
     { icon: 'table', label: 'Таблица', title: 'Таблица', menuOnly: () => [{ label: 'Вставить таблицу…', icon: 'table', run: () => runCmd('mdTable') }, { label: 'Выровнять таблицу под курсором', icon: 'indent', run: () => runCmd('mdTableFormat') }] },
     { cmd: 'mdHr', icon: 'minus', title: 'Горизонтальная линия' },
+    { icon: 'plus', label: 'Ещё', title: 'Заметка, выноска, формула, сноска', menuOnly: () => ['mdWikiLink', 'mdCallout', 'mdMath', 'mdFootnote'].map(id => mi(id, { label: CMD[id].label.replace('Markdown: ', '') })) },
     { sep: true },
     { cmd: 'mdToc', icon: 'list', label: 'Оглавление', title: 'Вставить или обновить оглавление по заголовкам' },
     { icon: 'download', label: 'Экспорт', title: 'Экспорт документа', menuOnly: () => [{ label: 'Сохранить как HTML…', icon: 'download', run: () => runCmd('mdExportHtml') }, { label: 'Печать / сохранить в PDF…', icon: 'printer', run: () => runCmd('mdPrint') }] },
@@ -572,7 +590,7 @@ const TOOLBARS = {
     { cmd: 'foldAll', icon: 'collapse', title: 'Свернуть все процедуры' }, { cmd: 'unfoldAll', icon: 'expand', title: 'Развернуть всё' },
   ],
   html: [
-    VIEW_SEGMENT(true),
+    VIEW_SEGMENT(true, 'design'),
     { sep: true },
     { cmd: 'webRefresh', icon: 'refresh', label: 'Обновить', title: 'Обновить просмотр (Ctrl+Enter)' },
     { icon: 'monitor', label: 'Ширина', title: 'Ширина окна просмотра: телефон, планшет, ноутбук', menuOnly: widthMenu },

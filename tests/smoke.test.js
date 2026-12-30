@@ -32,14 +32,22 @@ function universal(name = 'stub', own = {}) {
 function fakeMonaco() {
   const range = () => ({ startLineNumber: 1, startColumn: 1, endLineNumber: 1, endColumn: 1 });
   const model = (value = '', lang = 'plaintext') => {
-    let v = String(value), ver = 1;
+    let v = String(value), ver = 1; const subs = new Set();
     const lines = () => v.split('\n');
     return universal('model', {
-      getValue: () => v, setValue: x => { v = String(x); ver++; }, getLanguageId: () => lang,
+      getValueLength: () => v.length, getValue: () => v, setValue: x => { v = String(x); ver++; }, getLanguageId: () => lang,
       getLineCount: () => lines().length, getLineContent: n => lines()[n - 1] || '', getLineMaxColumn: n => (lines()[n - 1] || '').length + 1,
       getFullModelRange: range, getValueInRange: () => '', getVersionId: () => ver, getAlternativeVersionId: () => ver,
       getEOL: () => '\n', isDisposed: () => false, getOffsetAt: () => 0, getPositionAt: () => ({ lineNumber: 1, column: 1 }),
       getWordAtPosition: () => null, findMatches: () => [], getLinesContent: () => lines(),
+      onDidChangeContent: f => { subs.add(f); return { dispose: () => subs.delete(f) }; },
+      pushEditOperations: (_, edits) => {
+        const off = (l, c) => lines().slice(0, l - 1).reduce((n, x) => n + x.length + 1, 0) + c - 1;
+        const at = edits.map(e => ({ a: off(e.range.startLineNumber, e.range.startColumn), b: off(e.range.endLineNumber, e.range.endColumn), text: String(e.text).replace(/\r\n?/g, '\n') })).sort((x, y) => y.a - x.a);
+        for (const e of at) v = v.slice(0, e.a) + e.text + v.slice(e.b);
+        ver++; for (const f of subs) f({ changes: edits.map(e => ({ range: e.range, text: String(e.text) })) });
+        return null;
+      },
     });
   };
   let cur = null;
@@ -48,7 +56,8 @@ function fakeMonaco() {
     getPosition: () => ({ lineNumber: 1, column: 1 }), getSelection: () => Object.assign(range(), { isEmpty: () => true }),
     getSelections: () => [], getScrollTop: () => 0, getScrollLeft: () => 0, saveViewState: () => null,
   });
-  return universal('monaco', { editor: universal('monaco.editor', { create: () => editor, createModel: model, getModels: () => [] }) });
+  class Range { constructor(a, b, c, d) { Object.assign(this, { startLineNumber: a, startColumn: b, endLineNumber: c, endColumn: d }); } isEmpty() { return this.startLineNumber === this.endLineNumber && this.startColumn === this.endColumn; } }
+  return universal('monaco', { Range, editor: universal('monaco.editor', { create: () => editor, createModel: model, getModels: () => [] }) });
 }
 
 /** Окно браузера с заглушками внешних библиотек. single — однофайловая сборка dist/CodePad.html */
@@ -104,6 +113,9 @@ test('Запуск: модули загружаются, init() строит и�
     const boot = w.document.querySelector('#boot');
     assert.ok(!boot || boot.classList.contains('hide'), 'заставка не убрана — init() не завершился: ' + (boot && boot.textContent.trim()));
     assert.ok(w.document.querySelectorAll('#menus > *').length >= 4, 'меню не построено');
+    // простой вид: сразу чистый лист, панели закрыты
+    assert.deepEqual([...w.eval('state').tabs.map(t => t.name)], ['Новый 1.txt']);
+    assert.ok(w.document.querySelector('#sidebar').hidden && w.document.querySelector('#rightPanel').hidden, 'панели при первом запуске должны быть скрыты');
     assert.ok(w.document.querySelectorAll('#mainTools button').length > 3, 'панель инструментов не построена');
   } finally { dom.window.close(); }
 });
@@ -118,7 +130,7 @@ test('Запуск: окна и новые файлы всех типов отк
     for (const t of [...w.eval('state').tabs]) { w.activateTab(t); await new Promise(r => setTimeout(r, 10)); }
     let opened = 0;
     // окна ждут ответа пользователя — не ждём их, только проверяем, что открылись
-    for (const id of ['settings', 'about', 'shortcuts', 'aiSettings', 'palette', 'projects', 'newProject', 'dbSchema', 'aiChat', 'ghPanel', 'installApp']) {
+    for (const id of ['syntaxStyles', 'settings', 'about', 'shortcuts', 'aiSettings', 'palette', 'projects', 'newProject', 'dbSchema', 'aiChat', 'ghPanel', 'installApp', 'tour', 'columnEdit', 'textStats', 'hashes', 'welcome']) {
       w.runCmd(id);
       await new Promise(r => setTimeout(r, 30));
       if (w.document.querySelector('.modal-back, .palette, .palette-back, #paneAi:not([hidden]), #paneGit:not([hidden])')) opened++;
@@ -126,6 +138,142 @@ test('Запуск: окна и новые файлы всех типов отк
       w.document.querySelectorAll('.modal-back').forEach(n => n.remove());
     }
     assert.ok(opened >= 6, 'открылось окон: ' + opened);
+    assert.deepEqual(errors, []);
+  } finally { dom.window.close(); }
+});
+
+test('Меню: все пункты и вложенные меню строятся, команды существуют', async () => {
+  const { w, errors, dom } = await boot();
+  try {
+    for (const type of ['newSql', 'newMd', 'newHtml', 'newVba']) {
+      w.runCmd(type);
+      const walk = (items, where, depth) => {
+        for (const it of items.filter(Boolean)) {
+          if (it.sep || it.header) continue;
+          assert.ok(it.label, 'пункт без подписи: ' + where);
+          assert.ok(it.run || it.sub, 'пункт без действия: ' + where + ' → ' + it.label);
+          if (it.sub && depth < 4) walk(it.sub(), where + ' → ' + it.label, depth + 1);
+        }
+      };
+      for (const [name, items] of Object.entries(w.eval('MENUS'))) { assert.ok(!items().includes(undefined), name); walk(items(), name, 0); }
+    }
+    assert.deepEqual(w.eval("Object.values(Object.assign({}, KEYMAP, NPP_KEYS)).filter(id => !CMD[id])").length, 0, 'клавиши без команд');
+    assert.deepEqual(errors, []);
+  } finally { dom.window.close(); }
+});
+
+test('Вкладки: закрытая возвращается с текстом, последняя заменяется чистым листом', async () => {
+  const { w, errors, dom } = await boot();
+  try {
+    const st = w.eval('state');
+    w.newUntitled('sql', 'select 1');
+    assert.equal(st.tabs.length, 1, 'пустой стартовый лист должен уступить место');
+    await w.closeTab(st.active, { force: true });
+    assert.deepEqual([...st.tabs.map(t => t.name)], ['Новый 1.txt']);
+    assert.equal(st.closed[st.closed.length - 1].text, 'select 1');
+    assert.deepEqual(errors, []);
+  } finally { dom.window.close(); }
+});
+
+test('Markdown: «Живой» режим показывает документ и открывает блок для правки', async () => {
+  const { w, errors, dom } = await boot();
+  try {
+    w.newUntitled('md', '# Заголовок');
+    // Monaco в тесте — заглушка, поэтому текст отдаём сами
+    const lines = ['# Заголовок', '', '- [ ] дело **важное**', '', '| а | б |', '| - | - |', '| 1 | 2 |', '', '<img src=x onerror="w=1"> текст'];
+    const ev = s => w.eval(s);
+    w.setViewMode('live');
+    ev(`ml.lines = ${JSON.stringify(lines)}; mlSync(null); for (const b of ml.blocks) if (!b.el._ok) mlRender(b);`);
+    const doc = w.document.querySelector('#mdLive .ml-doc');
+    assert.equal(doc.querySelectorAll('.ml-blk').length, 4);
+    assert.equal(doc.querySelector('h1').textContent, 'Заголовок');
+    assert.ok(doc.querySelector('.ml-li input[type=checkbox]') && doc.querySelector('.ml-li strong'));
+    assert.equal(doc.querySelectorAll('td[data-r="1"]').length, 2);
+    assert.ok(!/onerror/.test(doc.innerHTML), 'обработчики событий вычищены');
+    ev('mlOpen(ml.blocks[0], [0, 3])');
+    const ta = w.mdLiveActiveField ? w.mdLiveActiveField() : ev('mdLiveActiveField()');
+    assert.equal((ta || doc.querySelector('textarea')).value, '# Заголовок');
+    w.setViewMode('editor');
+    assert.equal(ev('ml.tab'), null);
+    assert.deepEqual(errors, []);
+  } finally { dom.window.close(); }
+});
+
+test('Безопасность: чужой Markdown не подменяет окно и не даёт ссылок со схемой javascript', async () => {
+  const { w, errors, dom } = await boot();
+  try {
+    const clean = h => w.eval(`mdClean(${JSON.stringify(h)})`);
+    const bad = clean('<div class="modal-back md-x" style="position:fixed;inset:0;background:url(//e);color:red"><form action="//e"><input name="k"><button>Войти</button></form></div>');
+    assert.ok(!/form|button|<input|position|url|modal-back/.test(bad), bad);
+    assert.match(bad, /color:\s*red/); assert.match(bad, /class="md-x"/);
+    assert.match(clean('<ul><li><input type="checkbox" checked> дело</li></ul>'), /type="checkbox"/);
+    for (const p of ['javascript:alert(1)//.md', 'data:text/html,x.md']) assert.match(w.eval(`mdFileHref(${JSON.stringify(p)})`), /^\.\/[^:]*$/);
+    assert.equal(w.eval("mdFileHref('../Мой файл.md')"), '../' + encodeURIComponent('Мой файл.md'));
+    assert.ok(!/securityLevel/.test(w.eval('renderMermaid.toString()')) && /sandbox: 'allow-scripts'/.test(w.eval('mermaidPort.toString()')), 'Mermaid рисует только в песочнице');
+    assert.deepEqual(errors, []);
+  } finally { dom.window.close(); }
+});
+
+/** «Живой» режим с текстом; sel(a, b) — выделить мышью от узла a до узла b, key — клавиша без открытого поля */
+async function live(text) {
+  const b = await boot(), { w } = b, ev = s => w.eval(s);
+  w.newUntitled('md', text); w.setViewMode('live');
+  ev('for (const b of ml.blocks) if (!b.el._ok) mlRender(b);');
+  const val = () => ev('state.active.model.getValue()');
+  const sel = (a, z) => { const r = w.document.createRange(), s = w.getSelection(); r.setStart(a, 0); r.setEnd(z, z.childNodes.length); s.removeAllRanges(); s.addRange(r); };
+  const key = k => w.document.querySelector('.ml-scroll').dispatchEvent(new w.KeyboardEvent('keydown', { key: k, code: k, bubbles: true, cancelable: true }));
+  return { ...b, ev, val, sel, key, $$: q => [...w.document.querySelectorAll('#mdLive ' + q)] };
+}
+const TBL = 'до\n\n| а   | б   |\n| --- | --- |\n| 1   | 2   |\n| 3   | 4   |\n\nпосле';
+test('Живой режим: команды берут выделение с документа, а не весь файл', async () => {
+  const { w, dom, errors, val, sel, $$ } = await live('b\n\nверх\n\nниз\n\nпоследний');
+  try {
+    sel($$('.ml-t-para')[1], $$('.ml-t-para')[2]);
+    w.runCmd('upper'); assert.equal(val(), 'b\n\nВЕРХ\n\nНИЗ\n\nпоследний');
+    w.runCmd('lower'); assert.equal(val(), 'b\n\nверх\n\nниз\n\nпоследний', 'выделение осталось для следующей команды');
+    w.runCmd('sortLinesDesc'); assert.ok(val().startsWith('b\n\n') && val().endsWith('\n\nпоследний') && val().includes('низ\nверх'), val());
+    assert.deepEqual(errors, []);
+  } finally { dom.window.close(); }
+});
+test('Живой режим: команды и Delete в таблице меняют только выделенные ячейки', async () => {
+  const { w, dom, errors, val, sel, key, ev, $$ } = await live(TBL);
+  try {
+    ev("mlMove([4, 0], null, { rc: [1, 0], all: true })"); w.runCmd('b64Enc');
+    assert.equal(val().match(/\| MQ== /g).length, 1); assert.ok(val().startsWith('до\n') && val().endsWith('\nпосле'));
+    ev("mlReplace(0, 4, '1'); mlClose(); mlSync(null)"); assert.equal(val(), TBL);
+    sel($$('td')[0], $$('td')[1]); w.runCmd('sortLines'); assert.equal(val(), TBL, 'сортировка по ячейкам не делится');
+    sel($$('th')[1], $$('td')[1]); key('Delete');
+    assert.equal(val(), 'до\n\n| а   | б   |\n| --- | --- |\n|     |     |\n| 3   | 4   |\n\nпосле');
+    ev('mlClose(); mlSync(null)'); sel($$('td')[3], $$('.ml-t-para')[1]); key('Delete');
+    assert.equal(val(), 'до\n\n| а   | б   |\n| --- | --- |\n|     |     |\n| 3   |     |\n\n');
+    assert.deepEqual(errors, []);
+  } finally { dom.window.close(); }
+});
+test('Живой режим: «Только чтение» не даёт менять документ', async () => {
+  const src = '- [ ] дело\n\n' + TBL, { w, dom, errors, val, sel, key, ev, $$ } = await live(src);
+  try {
+    w.runCmd('readOnly');
+    $$('input[type=checkbox]')[0].click(); assert.equal($$('input[type=checkbox]')[0].checked, false);
+    ev('mlMove([2, 1])'); assert.equal(ev('ml.act.ta.readOnly'), true);
+    ev("ml.act.ta.value = 'другое'; ml.act.ta.dispatchEvent(new Event('input')); mlEnter(false); mlTab(1); mlBlockOp('del')");
+    for (const c of ['mdBold', 'mdH1', 'mdTable', 'upper', 'sortLines', 'undo', 'insertDate', 'mdCodeBlock']) w.runCmd(c);
+    ev("mdLiveInsertText('x', true); mlTableOp('rowDel', ml.blocks.find(b => b.type === 'table'), 1, 0); if (ml.act) mlClose(); mlSync(null)");
+    sel($$('.ml-t-para')[0], $$('.ml-t-para')[1]); key('Delete');
+    assert.equal(val(), src);
+    w.document.querySelectorAll('.modal-back').forEach(n => n.remove());
+    w.runCmd('readOnly'); ev("mlMove([2, 2]); mlReplace(2, 2, '!')"); assert.ok(val().includes('до!'));
+    assert.deepEqual(errors, []);
+  } finally { dom.window.close(); }
+});
+test('Живой режим: файл обновился с диска — ввод остаётся в своём абзаце', async () => {
+  const { w, dom, errors, val, ev } = await live('# Т\n\nабзац\n\nконец');
+  try {
+    const load = s => { w.__b = new TextEncoder().encode(s); ev('reloadTabFromBytes(state.active, new Uint8Array(__b))'); };
+    ev('mlMove([2, 5])'); load('# Т!\n\nновое\n\nабзац\n\nконец.');
+    ev("mlReplace(ml.act.ta.selectionStart, ml.act.ta.selectionStart, '+')");
+    assert.equal(val(), '# Т!\n\nновое\n\nабзац+\n\nконец.');
+    load('# Т\n\nиное\n\nконец'); assert.equal(ev('ml.act'), null, 'абзаца больше нет — поле закрыто');
+    assert.equal(val(), '# Т\n\nиное\n\nконец');
     assert.deepEqual(errors, []);
   } finally { dom.window.close(); }
 });
@@ -138,5 +286,8 @@ test('Однофайловая версия dist/CodePad.html запускает
     const boot = w.document.querySelector('#boot');
     assert.ok(!boot || boot.classList.contains('hide'), 'init() не завершился');
     assert.ok(w.document.querySelectorAll('#menus > *').length >= 4, 'меню не построено');
+    // простой вид: сразу чистый лист, панели закрыты
+    assert.deepEqual([...w.eval('state').tabs.map(t => t.name)], ['Новый 1.txt']);
+    assert.ok(w.document.querySelector('#sidebar').hidden && w.document.querySelector('#rightPanel').hidden, 'панели при первом запуске должны быть скрыты');
   } finally { dom.window.close(); }
 });

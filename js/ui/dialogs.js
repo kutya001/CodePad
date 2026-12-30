@@ -28,15 +28,18 @@ function openSettings() {
     i.addEventListener('change', () => { settings[key] = i.value.trim() || DEFAULT_SETTINGS[key]; saveSettings(); after && after(); });
     return i;
   };
-  const ed = () => applyEditorOptions();
+  const ed = () => applyEditorOptions(), lay = () => { applyLayout(); renderToolbar(); };
   box.append(
     el('h4', { text: 'Внешний вид' }),
-    row('Тема', null, sel('theme', [['dark', 'Тёмная'], ['light', 'Светлая'], ['classic', 'Классическая (Notepad++)']], () => applyTheme(settings.theme))),
+    row('Тема', null, sel('theme', [['classic', 'Классическая (Notepad++)'], ['light', 'Светлая'], ['dark', 'Тёмная']], () => applyTheme(settings.theme))),
+    row('Подсветка синтаксиса', 'Тема, цвета и шрифт кода', el('button', { class: 'btn', type: 'button', html: icon('palette') + '<span>Стили и подсветка…</span>', onclick: () => runCmd('syntaxStyles') })),
+    row('В окне', 'Панели проекта, структуры и ИИ — в меню «Вид»', el('div', { class: 'set-checks' }, chk('toolbar', 'Панель инструментов', lay), chk('typeBar', 'Все инструменты файла на панели', lay), chk('statusbar', 'Строка состояния', lay))),
     row('Размер шрифта', null, num('fontSize', 9, 32, ed)),
     row('Шрифт редактора', 'Через запятую, по порядку предпочтения', txt('fontFamily', ed)),
-    row('Показывать', null, el('div', { class: 'set-checks' }, chk('minimap', 'Миникарта', ed), chk('wordWrap', 'Перенос строк', ed), chk('whitespace', 'Пробелы и табуляция', ed), chk('stickyScroll', 'Закреплённые заголовки блоков', ed))),
+    row('Показывать', null, el('div', { class: 'set-checks' }, chk('lineNumbers', 'Номера строк', ed), chk('minimap', 'Миникарта', ed), chk('wordWrap', 'Перенос строк', ed), chk('whitespace', 'Пробелы и табуляция', ed), chk('stickyScroll', 'Закреплённые заголовки блоков', ed))),
     el('h4', { text: 'Редактор и файлы' }),
     row('Отступ для новых файлов', 'Для открытых файлов отступ определяется по содержимому', el('div', { class: 'set-checks' }, num('tabSize', 1, 8), chk('insertSpaces', 'Пробелами'))),
+    row('Умный ввод', null, el('div', { class: 'set-checks' }, chk('closeBlocks', 'Закрывать блоки: End If, END…'), chk('autoCase', 'SQL: слова сразу ЗАГЛАВНЫМИ'), chk('nppKeys', 'Клавиши как в Notepad++', () => { keysRebuild(); buildMainToolbar(); applyLayout(); }))),
     row('Автосохранение', 'Только для файлов, которые уже сохранены на диске или в проекте', sel('autosave', [['off', 'Выключено'], ['delay', 'Через 1,5 с после правки'], ['blur', 'При переключении вкладки']])),
     row('Конец строки', 'Для новых файлов (SQL и VBA всегда CRLF)', sel('defaultEol', [['LF', 'LF — Unix, веб'], ['CRLF', 'CRLF — Windows']])),
     row('Кодировка VBA', 'Редактор VBE на русской Windows ожидает Windows-1251', sel('vbaEncoding', [['windows-1251', 'Windows-1251'], ['utf-8', 'UTF-8']])),
@@ -47,29 +50,30 @@ function openSettings() {
     row('AND / OR', null, sel('sqlLogical', [['before', 'Перенос перед AND/OR'], ['after', 'Перенос после AND/OR']])),
     el('h4', { text: 'JSON и Markdown' }),
     row('Отступ JSON', null, sel('jsonIndent', [['2', '2 пробела'], ['4', '4 пробела'], ['tab', 'Табуляция']])),
-    row('Markdown открывать', null, sel('mdMode', [['editor', 'Только редактор'], ['split', 'Редактор и просмотр рядом'], ['preview', 'Только просмотр']])),
+    row('Markdown открывать', null, sel('mdMode', [['live', 'Живой: правка в оформленном тексте'], ['editor', 'Только редактор'], ['split', 'Редактор и просмотр рядом'], ['preview', 'Только просмотр']])),
     el('h4', { text: 'Веб-разработка' }),
-    row('HTML открывать', null, sel('webMode', [['editor', 'Только редактор'], ['split', 'Редактор и страница рядом'], ['preview', 'Только страница']])),
+    row('HTML открывать', null, sel('webMode', [['editor', 'Только редактор'], ['design', 'Конструктор'], ['split', 'Редактор и страница рядом'], ['preview', 'Только страница']])),
     row('Просмотр страницы', null, el('div', { class: 'set-checks' }, chk('webAutoRefresh', 'Обновлять при вводе'), chk('emmet', 'Emmet (! + Tab, div.card + Tab)', () => { if (settings.emmet) setupEmmet(); else toast('Emmet отключится после перезагрузки страницы', 'info'); }))),
     el('h4', { text: 'ИИ-помощник' }),
     row('Подключение', aiReady() ? `${aiCurrent().def.label} · ${aiCurrent().model}` : 'Не подключён', el('button', { class: 'btn', type: 'button', html: icon('key') + '<span>Настройки ИИ…</span>', onclick: () => aiSettingsDialog() })),
     el('h4', { text: 'Данные' }),
     row('Сброс', 'Настройки вернутся к исходным. Проекты, ключи и черновики не затрагиваются.', el('button', { class: 'btn btn-danger', type: 'button', text: 'Сбросить настройки', onclick: async () => {
       if (!(await confirmDialog('Сбросить настройки', 'Вернуть все настройки к исходным значениям?', { okLabel: 'Сбросить', danger: true }))) return;
-      settings = Object.assign({}, DEFAULT_SETTINGS); saveSettings(); applyTheme(settings.theme); applyEditorOptions(); applyLayout();
+      settings = Object.assign({}, DEFAULT_SETTINGS, { ver: SETTINGS_VER }); saveSettings(); keysRebuild(); applyTheme(settings.theme); renderToolbar(); applyEditorOptions(); applyLayout();
       closeMenus(); $$('.modal-back').forEach(m => m.remove()); openSettings();
     } })),
   );
-  openModal({ title: 'Настройки', width: 640, body: box, autofocus: false, buttons: [{ label: 'Готово', primary: true, value: null }] });
+  openModal({ title: 'Настройки', width: 720, body: box, autofocus: false, buttons: [{ label: 'Готово', primary: true, value: null }] });
 }
 
 /* ---------- Горячие клавиши ---------- */
 function openShortcuts() {
+  const npp = settings.nppKeys;
   const groups = [
-    ['Файлы и проекты', [['Новый файл', 'Alt+N'], ['Новый файл в проекте', 'Alt+Shift+N'], ['Открыть файл', 'Ctrl+O'], ['Открыть папку', 'Ctrl+Alt+O'], ['Сохранить', 'Ctrl+S'], ['Сохранить как', 'Ctrl+Shift+S'], ['Сохранить все', 'Ctrl+Alt+S'], ['Закрыть вкладку', 'Alt+W'], ['Следующая / предыдущая вкладка', 'Alt+PgDn / Alt+PgUp'], ['Перейти к файлу', 'Ctrl+P']]],
-    ['Правка', [['Форматировать', 'Shift+Alt+F'], ['Копировать для VBE', 'Ctrl+Alt+C'], ['Закомментировать', 'Ctrl+/'], ['Дублировать строку', 'Shift+Alt+↓'], ['Удалить строку', 'Ctrl+Shift+K'], ['Переместить строку', 'Alt+↑ / Alt+↓'], ['Несколько курсоров', 'Alt+клик'], ['Выделить все вхождения', 'Ctrl+Shift+L'], ['Подсказки', 'Ctrl+Пробел']]],
-    ['Поиск и переходы', [['Найти / заменить', 'Ctrl+F / Ctrl+H'], ['Найти в файлах проекта', 'Ctrl+Shift+F'], ['Перейти к строке', 'Ctrl+G'], ['К процедуре / объекту', 'Ctrl+Shift+O'], ['Палитра команд', 'F1'], ['Свернуть / развернуть блок', 'Ctrl+Shift+[ / ]']]],
-    ['Вид', [['Панель проекта', 'Ctrl+B'], ['Панель структуры', 'Ctrl+Alt+B'], ['Перенос строк', 'Alt+Z'], ['Масштаб', 'Ctrl+= / Ctrl+−'], ['Просмотр Markdown/HTML', 'Ctrl+Shift+V'], ['Настройки', 'Ctrl+,']]],
+    ['Файлы и проекты', [['Новый файл', 'Alt+N'], ['Новый файл в проекте', 'Alt+Shift+N'], ['Открыть файл', 'Ctrl+O'], ['Открыть папку', 'Ctrl+Alt+O'], ['Сохранить', 'Ctrl+S'], ['Сохранить как', 'Ctrl+Shift+S'], ['Сохранить все', 'Ctrl+Alt+S'], ['Закрыть вкладку', 'Alt+W'], ['Вернуть закрытую', 'Alt+Shift+T'], ['Следующая / предыдущая вкладка', 'Alt+PgDn / Alt+PgUp'], ['Перейти к файлу', 'Ctrl+P']]],
+    ['Правка', [['Форматировать', 'Shift+Alt+F'], ['Копировать для VBE', 'Ctrl+Alt+C'], ['Закомментировать', npp ? 'Ctrl+/ / Ctrl+Q' : 'Ctrl+/'], ['Дублировать строку', keyLabel('dupLine')], ['Удалить строку', 'Ctrl+Shift+K'], ['Переместить строку', npp ? 'Alt+↑↓ / Ctrl+Shift+↑↓' : 'Alt+↑ / Alt+↓'], npp ? ['Соединить строки', 'Ctrl+J'] : null, npp ? ['Нижний / ВЕРХНИЙ регистр', 'Ctrl+U / Ctrl+Shift+U'] : null, ['Редактор столбцов', 'Alt+C'], ['Выделить прямоугольник', 'Shift+Alt+мышь'], ['Несколько курсоров', 'Alt+клик'], ['Следующее такое же слово', keyLabel('addNextOcc')], ['Выделить все вхождения', 'Ctrl+Shift+L'], ['Подсказки', 'Ctrl+Пробел']].filter(Boolean)],
+    ['Поиск и переходы', [['Найти / заменить', 'Ctrl+F / Ctrl+H'], ['Далее / ранее', 'F3 / Shift+F3'], ['Найти / заменить в файлах', 'Ctrl+Shift+F / Ctrl+Shift+H'], ['Перейти к строке', 'Ctrl+G'], ['К процедуре / заголовку', 'Ctrl+Shift+O'], ['Закладка', 'Ctrl+F2'], ['Следующая / предыдущая закладка', 'F2 / Shift+F2'], ['Любая команда', 'F1'], ['Свернуть / развернуть блок', 'Ctrl+Shift+[ / ]']]],
+    ['Вид и макросы', [['Проект и файлы', 'Ctrl+B'], ['Структура', 'Ctrl+Alt+B'], ['Перенос строк', 'Alt+Z'], ['Масштаб', 'Ctrl+= / Ctrl+−'], ['Режим Markdown/HTML', 'Ctrl+Shift+V'], ['Без отвлечений', 'Shift+F11'], ['Записать макрос', 'Alt+Shift+R'], ['Повторить макрос', 'Alt+Shift+P'], ['Настройки', 'Ctrl+,']]],
     ['Веб-разработка', [['Обновить просмотр', 'Ctrl+Enter'], ['Выполнить JavaScript', 'Ctrl+Enter (в .js)'], ['Консоль', 'Ctrl+`'], ['Emmet: шаблон страницы', '! + Tab'], ['Emmet: разметка', 'ul>li*3 + Tab']]],
     ['GitHub', [['Панель изменений', 'Ctrl+Shift+G'], ['Отправить из поля сообщения', 'Ctrl+Enter']]],
     ['ИИ-помощник', [['Открыть чат', 'Ctrl+L'], ['Изменить выделенное с ИИ', 'Ctrl+I'], ['Отправить сообщение', 'Enter'], ['Новая строка в сообщении', 'Shift+Enter'], ['Остановить ответ', 'Esc']]],
@@ -125,6 +129,7 @@ async function openRecentDialog() {
 }
 
 /* ---------- Экран приветствия ---------- */
+/** Начальная страница: по желанию, из меню «Справка» — при запуске открывается чистый лист */
 function showWelcome() { $('#welcome').hidden = false; renderWelcome(); }
 function hideWelcome() { $('#welcome').hidden = true; }
 async function renderWelcome() {
@@ -143,6 +148,7 @@ async function renderWelcome() {
     return b;
   };
   const box = el('div', { class: 'wl' });
+  box.append(el('button', { class: 'icon-btn wl-close', type: 'button', title: 'Закрыть', html: icon('x'), onclick: () => { hideWelcome(); if (editor.getModel()) editor.focus(); } }));
   box.append(el('div', { class: 'wl-head' }, el('div', { html: logoSvg(52) }),
     el('div', null, el('h1', { text: APP_NAME }), el('p', { text: 'Редактор SQL, VBA, JSON, Markdown и веб-страниц — с проектами и ИИ-помощником' }))));
   if (!hasFS) box.append(el('div', { class: 'wl-warn' }, el('span', { html: icon('alert') }),
