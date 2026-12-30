@@ -321,9 +321,16 @@ test('Надстройка: лента и код вместе', async () => {
     assert.equal(ctl.length, 4); assert.ok(ctl[1].classList.contains('bad'));
     ctl[0].click();
     assert.equal(w.went, 'Макросы/Модули/A.bas');
-    assert.equal(dock.querySelector('.adk-props [data-k=label]').value, 'Да');
-    assert.match(dock.querySelector('.adk-warn').textContent, /control As IRibbonControl/);
+    assert.equal(w.document.querySelector('.adk-props [data-k=label]').value, 'Да');
+    assert.match(w.document.querySelector('.adk-warn').textContent, /control As IRibbonControl/);
     assert.equal(w.document.querySelectorAll('#adnMods .adn-grp').length, 1);
+    assert.match(w.document.querySelector('.adk-bad').textContent, /2/);
+    w.document.querySelector('.adk-bad').click();
+    assert.equal(w.document.querySelectorAll('.adk-err').length, 2); assert.match(w.document.querySelector('.adk-props').textContent, /Исправить всё/);
+    w.eval("adkCtlMenu([0,0,0,0,0], 5, 5)"); assert.match(w.document.querySelector('.menu').textContent, /Изменить подпись/); w.eval('closeMenus()');
+    w.eval("adk.q = 'да'; adkMods()"); assert.match(w.document.querySelector('#adnMods .adn-list').textContent, /на ленте/);
+    w.eval("adk.q = ''; adk.proc = 'p:a.one'; adkPath()"); assert.match(w.document.querySelector('#adnPath').textContent, /Да.*One/);
+    w.eval('adkNewButton(adn.G.nodes.get("p:a.one"))'); assert.match(w.document.querySelector('.modal .field-hint').textContent, /обработчик Кн_One/);
     w.eval('adkHide()'); assert.ok(dock.hidden);
     w.eval('state.project = null');
     assert.deepEqual(errors, []);

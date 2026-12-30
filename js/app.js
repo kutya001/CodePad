@@ -54,7 +54,7 @@ async function init() {
   setTimeout(() => boot.remove(), 400);
   tourOffer();
   // внешние изменения файлов — при возврате в окно
-  const ext = debounce(() => checkAllExternal(), 300);
+  const ext = debounce(() => { checkAllExternal(); adnWatch(); }, 300);
   window.addEventListener('focus', ext);
   document.addEventListener('visibilitychange', () => { if (document.hidden) draftsFlush(); else ext(); });
   window.addEventListener('pagehide', draftsFlush);

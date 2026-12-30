@@ -1,10 +1,10 @@
 /* ============================================================
    Надстройка: совмещённый режим «Лента + код». Сверху — лента
-   или форма и свойства выбранного элемента, слева — модули,
-   в центре — обычный редактор. Правки ленты идут в её XML
+   или форма, слева — модули, в центре — обычный редактор, справа —
+   свойства выбранного. Окна и меню — ui/addin-tools.js. Правки ленты идут в её XML
    (lang/ribbon.js) через вкладку, поэтому отменяются и видны там же.
    ============================================================ */
-const adk = { on: false, view: 'ribbon', rib: '', tab: 0, sel: null, form: '', ctl: '', open: new Set(), proc: '', queue: Promise.resolve(), sidebar: null, drag: null, wired: false, full: false };
+const adk = { on: false, view: 'ribbon', rib: '', tab: 0, sel: null, form: '', ctl: '', open: new Set(), proc: '', queue: Promise.resolve(), sidebar: null, drag: null, wired: false, full: false, side: '', q: '', more: false, fold: false, right: null };
 const ADK_NAME = {
   label: 'Подпись', title: 'Подпись', size: 'Размер', image: 'Значок', onAction: 'Макрос', onChange: 'Макрос при вводе', getText: 'Текст поля', getPressed: 'Нажата ли', getSelectedItemIndex: 'Что выбрано', getContent: 'Состав меню',
   onLoad: 'При загрузке ленты', loadImage: 'Загрузка картинок', screentip: 'Подсказка', supertip: 'Подробнее', keytip: 'Клавиши Alt', showLabel: 'Показывать подпись', enabled: 'Доступна', visible: 'Видна',
@@ -38,55 +38,60 @@ async function adkShow({ sel = null, form = '' } = {}) {
   adkBuild();
   const first = !adk.on; adk.on = true; adk.full = false; LS.set('adnDock', true);
   document.body.classList.add('adk-on');
-  if (first || adkPhone()) { if (!adkPhone()) adk.sidebar = settings.sidebar; settings.sidebar = false; applyLayout(); pwaAfterOpen(); }
+  if (first || adkPhone()) { if (!adkPhone()) adk.sidebar = settings.sidebar; settings.sidebar = false; if (!adkPhone()) { adk.right = settings.rightPanel; settings.rightPanel = false; } applyLayout(); pwaAfterOpen(); }
   if (!adn.G.ribbons.some(r => r.path === adk.rib)) { adk.rib = (adn.G.ribbons.find(r => /14/.test(r.path)) || adn.G.ribbons[0] || {}).path || ''; adk.sel = null; adk.tab = 0; }
   const forms = adn.G.modules.filter(m => m.kind === 'frm');
   if (form) { adk.view = 'forms'; adk.form = form; } else if (sel) adk.view = 'ribbon'; else if (!adk.rib && forms.length) adk.view = 'forms'; else if (adk.view === 'forms' && !forms.length) adk.view = 'ribbon';
   if (sel) adkSelect(sel, true); else adkRender();
   // в центре сразу код: модуль с обработчиками ленты
   if (!state.active || state.active.projectId !== state.project.id) {
-    const e = adn.G.edges.find(x => x.kind === 'ribbon'), n = e ? adn.G.nodes.get(e.to) : adn.G.modules.find(m => m.kind === 'bas') || adn.G.modules[0];
+    const e = adn.G.edges.find(x => x.kind === 'ribbon' && x.label === 'onAction') || adn.G.edges.find(x => x.kind === 'ribbon'), n = e ? adn.G.nodes.get(e.to) : adn.G.modules.find(m => m.kind === 'bas') || adn.G.modules[0];
     if (n) await adkCode(n.path, n.line);
   }
   if (editor) editor.layout();
-  adkCursor();
+  adkCursor(); adnWatch();
 }
 function adkHide(forget = true) {
   if (!adk.on) return;
   adk.on = false; if (forget) LS.set('adnDock', false);
   document.body.classList.remove('adk-on');
-  $('#adnDock').hidden = $('#splitAdn').hidden = $('#adnMods').hidden = true;
-  if (adk.sidebar && state.project) settings.sidebar = true; adk.sidebar = null;
+  for (const s of ['#adnDock', '#splitAdn', '#adnMods', '#adnProps', '#adnPath']) $(s).hidden = true;
+  if (adk.sidebar && state.project) settings.sidebar = true; if (adk.right) settings.rightPanel = true; adk.sidebar = adk.right = null;
   applyLayout();
 }
 function adkBuild() {
   if (!$('#adnDock')) {
     const split = el('div', { class: 'splitter', id: 'splitAdn', title: 'Потяните, чтобы изменить высоту' });
-    $('#center').prepend(el('section', { id: 'adnDock', tabindex: '-1', 'aria-label': 'Лента и формы надстройки' }, el('div', { class: 'adk-bar' }), el('div', { class: 'adk-body' }, el('div', { class: 'adk-canvas' }), el('div', { class: 'adk-props' }))), split);
+    $('#center').prepend(el('section', { id: 'adnDock', tabindex: '-1', 'aria-label': 'Лента и формы надстройки' }, el('div', { class: 'adk-bar' }), el('div', { class: 'adk-body' }, el('div', { class: 'adk-canvas' }))), split);
+    $('#work').before(el('div', { id: 'adnPath', 'aria-label': 'Кто вызывает макрос и что вызывает он' }));
+    const props = el('aside', { id: 'adnProps', class: 'adk-props', tabindex: '-1', 'aria-label': 'Свойства' }); props.addEventListener('keydown', adkKeydown);
+    if (adkPhone()) $('.adk-body').append(props); else $('#center').after(props);
     $('#center').before(el('aside', { id: 'adnMods', 'aria-label': 'Модули надстройки' }));
     split.addEventListener('pointerdown', e => {
       if (e.button) return; e.preventDefault(); document.body.classList.add('resizing'); split.classList.add('dragging');
       const top = $('#adnDock').getBoundingClientRect().top, mv = ev => { adkHeight(ev.clientY - top); if (editor) editor.layout(); };
-      const up = () => { document.body.classList.remove('resizing'); split.classList.remove('dragging'); removeEventListener('pointermove', mv); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); LS.set('adnDockH', $('#adnDock').offsetHeight); };
+      const up = () => { document.body.classList.remove('resizing'); split.classList.remove('dragging'); removeEventListener('pointermove', mv); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); LS.set(adkHKey(), $('#adnDock').offsetHeight); };
       addEventListener('pointermove', mv); addEventListener('pointerup', up); addEventListener('pointercancel', up);
     });
     $('#adnDock').addEventListener('keydown', adkKeydown);
-    adkHeight(LS.get('adnDockH', 288));
   }
-  $('#adnDock').hidden = $('#splitAdn').hidden = $('#adnMods').hidden = false;
+  for (const s of ['#adnDock', '#splitAdn', '#adnMods', '#adnProps', '#adnPath']) $(s).hidden = false;
   if (adk.wired) return;
   adk.wired = true;
+  if (editor.addAction) editor.addAction({ id: 'adn.rename', label: 'Переименовать макрос везде', contextMenuGroupId: '1_modification', precondition: 'editorLangId == vba', run: () => runCmd('addinRename') });
   editor.onDidChangeCursorPosition(() => { if (adk.on) adkCursorSoon(); });
   editor.onDidChangeModel(() => { if (adk.on) adkCursorSoon(); });
-  editor.onDidChangeModelContent(() => { if (adk.on && state.active && /^(vba|xml|text)$/.test(state.active.type)) adkRefreshSoon(); });
+  editor.onDidChangeModelContent(() => { if (adnSaves(state.active) && isDirty(state.active)) adnTouch(); if (adk.on && state.active && /^(vba|xml|text)$/.test(state.active.type)) adkRefreshSoon(); });
 }
-function adkHeight(h) { $('#adnDock').style.height = clamp(Math.round(h), 150, Math.max(200, innerHeight * .7)) + 'px'; }
+const adkHKey = () => adk.view === 'forms' ? 'adnDockHF' : 'adnDockHR'; // ленте хватает полосы, форме нужно место
+function adkHeight(h) { $('#adnDock').style.height = adk.fold ? 'auto' : clamp(Math.round(h || LS.get(adkHKey(), adk.view === 'forms' ? 340 : 222)), 120, Math.max(200, innerHeight * .7)) + 'px'; }
 function adkKeydown(e) {
   const inp = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName), k = e.key.toLowerCase(), ctrl = e.ctrlKey || e.metaKey;
   if (inp) { if (e.key === 'Enter' && e.target.tagName === 'INPUT') e.target.blur(); return; }
   if (ctrl && (e.code === 'KeyZ' || e.code === 'KeyY')) { e.preventDefault(); e.stopPropagation(); adkUndo(e.code === 'KeyY' || e.shiftKey); return; }
   if (adk.view !== 'ribbon' || !adk.sel || !adk.sel.length) return;
   if (k === 'delete') { e.preventDefault(); adkDelete(); }
+  else if (k === 'f2') { e.preventDefault(); e.stopPropagation(); adkInline(adk.sel); }
   else if (ctrl && e.code === 'KeyD') { e.preventDefault(); e.stopPropagation(); adkCopy(); }
   else if (e.altKey && (k === 'arrowleft' || k === 'arrowright')) { e.preventDefault(); adkShift(k === 'arrowleft' ? -1 : 1); }
 }
@@ -110,7 +115,7 @@ async function adkCode(path, line, focus = false) {
   let t = findTabByPath(path);
   if (!t) { try { t = await openFileHandle(await resolveFileHandle(path), { path, activate: false }); } catch { toast('Файл не найден: ' + path, 'error'); } }
   if (!t) return null;
-  if (state.active !== t) activateTab(t, { focus });
+  if (state.active !== t) { if (t.path !== adk.rib) t.quiet = false; activateTab(t, { focus }); }
   if (line) { line = clamp(line, 1, t.model.getLineCount()); editor.setPosition({ lineNumber: line, column: t.model.getLineFirstNonWhitespaceColumn(line) || 1 }); editor.revealLineNearTop(line); }
   if (focus) editor.focus();
   return t;
@@ -125,7 +130,7 @@ function adkEdit(fn) {
     if (ribShape(ribRoot(was)) !== shape) { await adnSoft(); if (!adkNode()) adk.sel = null; adkRender(); return; } // XML тем временем перестроили — место уже не то
     const r = fn(was), next = typeof r === 'string' ? r : r.text;
     if (typeof r !== 'string') adk.sel = r.path;
-    if (next !== was) { adkReplace(t.model, was, next); adkSaveSoon(t); }
+    if (next !== was) { if (t !== state.active) t.quiet = true; adkReplace(t.model, was, next); adkSaveSoon(t); adnTouch(); }
     await adnSoft(); adkRender();
   }).catch(e => { toast(e.line ? `В XML ленты ошибка, строка ${e.line}: ${e.message}` : e.message, 'warn', 5000); adkRender(); });
   return adk.queue;
@@ -150,24 +155,24 @@ async function adkUndo(redo) {
 /* ---------- Действия с лентой ---------- */
 /** Выбрать элемент; go — показать код его макроса */
 function adkSelect(path, go = false) {
-  adk.sel = path;
+  adk.sel = path; adk.side = '';
   const R = adkR(), tabs = adkTabs(R); if (path && path.length) { const i = tabs.findIndex(t => adkKey(path).startsWith(adkKey(t.path) + '.') || adkKey(path) === adkKey(t.path)); if (i >= 0) adk.tab = i; }
   adkRender();
   const n = adkNode(), g = n && n.nodeId && adn.G.nodes.get(n.nodeId), c = g && (g.callbacks.find(x => x.to && /^on/.test(x.attr)) || g.callbacks.find(x => x.to));
   if (go && c) { const m = adn.G.nodes.get(c.to); return adkCode(m.path, m.line); }
 }
-function adkAdd(kind) {
+function adkAdd(kind, xml = null) {
   const R = adkR(); if (!R || !R.root) return;
   let sel = adk.sel; if (!sel && adkTabs(R)[adk.tab]) sel = adkTabs(R)[adk.tab].path;
   let at = ribPlace(R.root, sel, kind);
   if (at && !adk.sel && sel && !/^(tab|group)$/.test(kind)) { const t = ribAt(R.root, sel); if (t.local === 'tab' && t.children.length) { const i = t.children.length - 1; at = { parent: [...sel, i], index: t.children[i].children.length }; } }
   if (!at) { toast(kind === 'tab' ? 'В этом файле нет раздела вкладок' : 'Сначала добавьте группу', 'info'); return; }
-  return adkEdit(t => ribAdd(t, at.parent, at.index, kind)).then(() => { adkSelect(adk.sel); const f = $('.adk-props [data-k=label]'); if (f && !adkPhone()) { f.focus(); f.select(); } });
+  return adkEdit(t => { const r = ribAdd(t, at.parent, at.index, kind); return xml ? { text: ribSet(r.text, r.path, xml), path: r.path } : r; }).then(() => { if (xml) { adkSelect(adk.sel); return; } adkSelect(adk.sel); const f = $('.adk-props [data-k=label]'); if (f && !adkPhone()) { f.focus(); f.select(); } });
 }
 function adkAddMenu(e) {
   const item = (k, icon) => ({ label: RIB_KIND[k], icon, run: () => adkAdd(k) }), n = adkNode();
   const r = e.currentTarget.getBoundingClientRect();
-  showMenu([item('button', 'play'), item('toggleButton', 'check-square'), item('checkBox', 'check-square'), item('menu', 'menu'), SEP, item('editBox', 'cursor'), item('dropDown', 'list'), item('comboBox', 'list'), item('labelControl', 'note'),
+  showMenu([{ label: 'Кнопка…', icon: 'play', run: () => adkNewButton() }, item('toggleButton', 'check-square'), item('checkBox', 'check-square'), item('menu', 'menu'), SEP, item('editBox', 'cursor'), item('dropDown', 'list'), item('comboBox', 'list'), item('labelControl', 'note'),
     n && /^(dropDown|comboBox|gallery|item)$/.test(n.local) ? { label: 'Пункт списка', icon: 'plus', run: () => adkAdd('item') } : null, SEP, item('separator', 'minus'), item('group', 'layout'), item('tab', 'app-window')].filter(Boolean), { x: r.left, y: r.bottom + 4, title: 'Добавить на ленту' });
 }
 function adkDelete() {
@@ -209,6 +214,8 @@ function adkRender() {
   adkBar(); box.innerHTML = '';
   const props = $('.adk-props'); props.innerHTML = '';
   if (adk.view === 'forms') adkForms(box, props); else adkRibbon(box, props);
+  if (adk.side === 'check') { props.innerHTML = ''; props.hidden = false; adkCheck(props); }
+  $('.adk-body').classList.toggle('fold', adk.fold); adkHeight();
   box.scrollLeft = sl; box.scrollTop = st; props.scrollTop = ps;
   const f = key && $(`[data-k="${key}"]`, props);
   if (f) { f.focus({ preventScroll: true }); if (f.value !== typed && f.tagName === 'INPUT') f.value = typed; if (at && f.setSelectionRange && /^(text|search)$/.test(f.type || '')) f.setSelectionRange(at[0], at[1]); }
@@ -219,18 +226,18 @@ const adkBtn = (ic, title, onclick, o = {}) => el('button', { class: 'icon-btn' 
 function adkBar() {
   const bar = $('.adk-bar'), G = adn.G, bad = G.problems.filter(p => p.level !== 'info').length, forms = G.modules.some(m => m.kind === 'frm'); bar.innerHTML = '';
   const seg = el('div', { class: 'segment', role: 'tablist' });
-  for (const [id, ic, t] of [['ribbon', 'layout', 'Лента'], forms ? ['forms', 'app-window', 'Формы'] : null].filter(Boolean)) seg.append(el('button', { class: 'seg-btn' + (adk.view === id ? ' on' : ''), type: 'button', role: 'tab', 'aria-selected': adk.view === id ? 'true' : 'false', html: icon(ic) + `<span>${t}</span>`, onclick: () => { adk.view = id; adkRender(); } }));
+  for (const [id, ic, t] of [['ribbon', 'layout', 'Лента'], forms ? ['forms', 'app-window', 'Формы'] : null].filter(Boolean)) seg.append(el('button', { class: 'seg-btn' + (adk.view === id ? ' on' : ''), type: 'button', role: 'tab', 'aria-selected': adk.view === id ? 'true' : 'false', html: icon(ic) + `<span>${t}</span>`, onclick: () => { adk.view = id; adk.side = ''; adk.fold = false; adkRender(); if (editor) editor.layout(); } }));
   bar.append(seg);
   if (adk.view === 'ribbon' && adkR()) {
     if (G.ribbons.length > 1) { const s = el('select', { class: 'cp-input adk-file', title: 'Файл ленты: customUI14.xml — Excel 2010 и новее, customUI.xml — Excel 2007', onchange: e => { adk.rib = e.target.value; adk.sel = null; adk.tab = 0; adkRender(); } }); for (const r of G.ribbons) s.append(el('option', { value: r.path, text: baseName(r.path), selected: r.path === adk.rib || null })); bar.append(s); }
     bar.append(el('button', { class: 'btn btn-sm btn-primary', type: 'button', id: 'adkAdd', html: icon('plus') + '<span>Добавить</span>', onclick: adkAddMenu }),
-      adkBtn('undo', 'Отменить правку ленты', () => adkUndo(false)), adkBtn('redo', 'Повторить правку ленты', () => adkUndo(true), { cls: ' adk-wide' }), adkBtn('code', 'XML ленты', () => { const n = adkNode(), R = adkR(); adkCode(R.path, n && R.root ? R.text.slice(0, n.at).split('\n').length : 1, true); }, { cls: ' adk-wide' }));
+      adkBtn('undo', 'Отменить правку ленты', () => adkUndo(false)), adkBtn('redo', 'Повторить правку ленты', () => adkUndo(true), { cls: ' adk-wide' }));
   }
   bar.append(...[el('div', { class: 'flex1' }), adkPhone() ? adkBtn('list', 'Модули', adkModsMenu) : null,
-    bad ? el('button', { class: 'btn btn-sm adk-bad', type: 'button', title: 'Что не так в надстройке', html: icon('alert') + `<span>${bad}</span>`, onclick: () => adnShow({ tab: 'check' }) }) : null,
-    adkBtn('network', 'Связи: кто что вызывает', () => { const n = adkNode(); adnShow(n && n.nodeId && adk.view === 'ribbon' ? { sel: n.nodeId } : { tab: 'map' }); }),
-    adnIs() ? el('button', { class: 'btn btn-sm', type: 'button', title: 'Собрать файл надстройки', html: icon('package') + '<span>Собрать</span>', onclick: () => runCmd('addinBuild') }) : null,
-    adkBtn('x', 'Закрыть панель', () => adkHide())].filter(Boolean));
+    bad ? el('button', { class: 'btn btn-sm adk-bad' + (adk.side === 'check' ? ' on' : ''), type: 'button', title: 'Ошибки надстройки и как их исправить', html: icon('alert') + `<span>${bad}</span>`, onclick: () => { adk.side = adk.side === 'check' ? '' : 'check'; adkRender(); } }) : null,
+    el('span', { id: 'adkState' }), adkPhone() ? null : adkBtn(adk.fold ? 'chevron-down' : 'chevron-up', adk.fold ? 'Развернуть панель' : 'Свернуть панель: больше места коду', () => { adk.fold = !adk.fold; adkRender(); if (editor) editor.layout(); }),
+    adkBtn('more', 'Ещё', adkMoreMenu), adkBtn('x', 'Закрыть редактор надстройки', () => adkHide())].filter(Boolean));
+  adkStatus();
 }
 /** Вкладки ленты и прочие разделы с кнопками: [{ path, node, name }] */
 function adkTabs(R) {
@@ -248,7 +255,7 @@ function adkRibbon(box, props) {
   const tabs = adkTabs(R); adk.tab = clamp(adk.tab, 0, Math.max(0, tabs.length - 1));
   if (adk.sel && !adkNode()) adk.sel = null;
   const row = el('div', { class: 'adk-tabs' });
-  tabs.forEach((t, i) => row.append(el('button', { class: 'adk-tab' + (i === adk.tab ? ' on' : '') + (adkKey(t.path) === adkKey(adk.sel || [-1]) ? ' sel' : ''), type: 'button', text: t.name, onclick: () => { adk.tab = i; adkSelect(t.path); } })));
+  tabs.forEach((t, i) => row.append(el('button', { class: 'adk-tab' + (i === adk.tab ? ' on' : '') + (adkKey(t.path) === adkKey(adk.sel || [-1]) ? ' sel' : ''), type: 'button', text: t.name, onclick: () => { adk.tab = i; adkSelect(t.path); }, ondblclick: () => adkInline(t.path), oncontextmenu: e => { e.preventDefault(); adk.tab = i; adkSelect(t.path); adkCtlMenu(t.path, e.clientX, e.clientY); } })));
   row.append(adkBtn('plus', 'Новая вкладка', () => adkAdd('tab')), el('div', { class: 'flex1' }), el('button', { class: 'adk-root' + (adk.sel && !adk.sel.length ? ' sel' : ''), type: 'button', title: 'Общие обработчики ленты', html: icon('settings'), onclick: () => adkSelect([], true) }));
   box.append(row);
   const cur = tabs[adk.tab];
@@ -277,8 +284,8 @@ function adkGroup(g, path) {
       if (c.children.length) walk(c, q, true);
     });
   })(g, path, false);
-  const name = el('button', { class: 'adn-group-name', type: 'button', draggable: g.local === 'group' ? 'true' : null, text: g.local === 'group' ? adnDyn(g) : '', onclick: () => adkSelect(path) });
-  const box = el('div', { class: 'adn-group' + (adkKey(adk.sel || [-1]) === adkKey(path) ? ' sel' : '') }, el('div', { class: 'adk-grow' }, ctls, ribCan(g.local, 'button') ? adkBtn('plus', 'Добавить кнопку в группу', () => { adk.sel = path; adkAdd('button'); }, { cls: ' adk-plus' }) : null), name);
+  const name = el('button', { class: 'adn-group-name', type: 'button', draggable: g.local === 'group' ? 'true' : null, text: g.local === 'group' ? adnDyn(g) : '', onclick: () => adkSelect(path), ondblclick: () => adkInline(path), oncontextmenu: e => { e.preventDefault(); adkSelect(path); adkCtlMenu(path, e.clientX, e.clientY); } });
+  const box = el('div', { class: 'adn-group' + (adkKey(adk.sel || [-1]) === adkKey(path) ? ' sel' : '') }, el('div', { class: 'adk-grow' }, ctls, ribCan(g.local, 'button') ? adkBtn('plus', 'Добавить кнопку в группу', () => { adk.sel = path; adkNewButton(); }, { cls: ' adk-plus' }) : null), name);
   if (g.local === 'group') adkDrag(name, path);
   adkDrop(box, path, g);
   return box;
@@ -291,7 +298,8 @@ function adkCtl(c, path, sub) {
     title: [adnDyn(c), RIB_KIND[c.local] || c.local, ...(n ? n.callbacks.map(x => `${x.attr} → ${x.macro}${x.to ? '' : ' — нет такого макроса'}`) : ['макрос не назначен'])].join('\n') },
     pic, el('span', { class: 'adn-ctl-nm', text: adnDyn(c) }), act ? el('span', { class: 'adn-ctl-mac', text: (bad ? '⚠ ' : '') + act.macro }) : null);
   b.addEventListener('click', () => adkSelect(path, true));
-  b.addEventListener('dblclick', () => { if (editor && !adkPhone()) editor.focus(); });
+  b.addEventListener('dblclick', e => { e.preventDefault(); adkInline(path); });
+  b.addEventListener('contextmenu', e => { e.preventDefault(); adkSelect(path); adkCtlMenu(path, e.clientX, e.clientY); });
   adkDrag(b, path); adkDrop(b, path, c);
   return b;
 }
@@ -314,21 +322,24 @@ function adkDrop(node, path, target) {
 /* ---------- Свойства элемента ленты ---------- */
 function adkProps(props, R) {
   const n = adkNode(); props.hidden = false;
-  if (!n) { props.append(el('div', { class: 'adk-tip' }, el('b', { text: 'Выберите кнопку' }), el('span', { text: 'Здесь её свойства, а ниже откроется код макроса. Перетаскивайте кнопки мышью, «Добавить» — новая.' }))); return; }
+  if (!n) { props.append(el('div', { class: 'adk-tip' }, el('b', { text: 'Выберите кнопку' }), el('span', { text: adkPhone() ? 'Нажмите кнопку — появятся её свойства и код макроса. Долгое нажатие — все действия.' : 'Один щелчок — свойства и код макроса, двойной — новая подпись, правая кнопка — все действия. Кнопки можно перетаскивать.' }), el('button', { class: 'btn', type: 'button', html: icon('plus') + '<span>Новая кнопка</span>', onclick: () => adkNewButton() }))); return; }
   const sel = adk.sel, root = !sel.length, keys = Object.hasOwn(RIB_PROPS, n.local) ? RIB_PROPS[n.local] : ['label', 'onAction'], up = root ? null : ribAt(R.root, sel.slice(0, -1));
   props.append(el('div', { class: 'adk-ph' }, el('b', { text: root ? 'Вся лента' : Object.hasOwn(RIB_KIND, n.local) ? RIB_KIND[n.local] : n.local }), el('code', { text: n.attrs.id || n.attrs.idMso || '' }), el('div', { class: 'flex1' }),
     root ? null : adkBtn('arrow-left', 'Левее (Alt+←)', () => adkShift(-1)), root ? null : adkBtn('arrow-right', 'Правее (Alt+→)', () => adkShift(1)), root ? null : adkBtn('copy', 'Дублировать (Ctrl+D)', adkCopy), root ? null : adkBtn('trash', 'Удалить (Del)', adkDelete)));
   const extra = Object.keys(n.attrs).filter(k => isRibCallback(k) && !keys.includes(k)), more = ribMore(n.local).filter(k => !(k in n.attrs));
+  const rest = el('details', { class: 'adk-more', open: adk.more || null }, el('summary', { text: 'Ещё свойства' })); rest.addEventListener('toggle', () => { if (rest.isConnected) adk.more = rest.open; });
+  const first = k => /^(label|title|image|size|screentip|insertAfterMso|sizeString|boxStyle)$/.test(k) || k in n.attrs || /^on/.test(k);
   for (const k of [...keys, ...extra]) {
     if (k === 'size' && up && ribNoSize(up.local)) continue;
     const g = 'get' + k[0].toUpperCase() + k.slice(1); if (!isRibCallback(k) && k !== 'image' && g in n.attrs) continue; // значение даёт макрос
-    props.append(isRibCallback(k) ? adkMacroField(n, k, sel) : k === 'image' ? adkImageField(n, sel) : adkField(n, k, sel));
+    (first(k) ? props : rest).append(isRibCallback(k) ? adkMacroField(n, k, sel) : k === 'image' ? adkImageField(n, sel) : adkField(n, k, sel));
   }
   if (more.length) {
     const s = el('select', { class: 'cp-input', 'aria-label': 'Добавить обработчик', onchange: () => { if (s.value) adkMakeMacro(n, s.value); } }, el('option', { value: '', text: '+ Значение из макроса…' }));
     for (const k of more) s.append(el('option', { value: k, text: `${ADK_NAME[k] || k} (${k})` }));
-    props.append(el('div', { class: 'adk-f' }, el('span'), s));
+    rest.append(el('div', { class: 'adk-f' }, el('span'), s));
   }
+  if (rest.children.length > 1) props.append(rest);
 }
 function adkField(n, k, sel) {
   const v = n.attrs[k] || '', set = x => adkEdit(t => ribSet(t, sel, { [k]: x === '' ? null : x })); let f;
@@ -385,7 +396,7 @@ async function adkImageSave(f) {
   let id = base, i = 2; while (busy.has(id.toLowerCase())) id = base + i++;
   const path = `${OFFICE_UI}images/${id}.${ext}`;
   await writeFileAt(state.project.handle, path, new Uint8Array(await f.arrayBuffer())); await treeAfterWrite(path);
-  await adnLoad(); return id;
+  adnTouch(); await adnLoad(); return id;
 }
 
 /* ---------- Формы ---------- */
@@ -413,13 +424,19 @@ const adkFormProcs = (M, ctl) => { const pre = (ctl || 'UserForm').toLowerCase()
 function adkMods() {
   const box = $('#adnMods'), G = adn.G, top = box.querySelector('.adn-list') ? box.querySelector('.adn-list').scrollTop : 0, cur = state.active && state.active.path; box.innerHTML = '';
   if (adkPhone()) { box.hidden = true; return; }
-  const list = el('div', { class: 'adn-list' });
-  box.append(el('div', { class: 'adk-mh' }, el('b', { text: 'Модули' }), el('div', { class: 'flex1' }), adkBtn('plus', 'Новый модуль', adkNewModule), adkBtn('folder', 'Все файлы проекта', () => { settings.sidebar = !settings.sidebar; saveSettings(); applyLayout(); })), list);
+  const list = el('div', { class: 'adn-list' }), had = document.activeElement && document.activeElement.id === 'adkFind', find = el('input', { class: 'cp-input', id: 'adkFind', type: 'search', placeholder: 'Найти макрос или кнопку', spellcheck: 'false', autocomplete: 'off' });
+  find.value = adk.q; find.addEventListener('input', () => { adk.q = find.value; adkMods(); adkMark(); });
+  find.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === 'ArrowDown') { e.preventDefault(); const b = $('#adnMods .adn-list .adn-row'); if (b) { if (e.key === 'Enter') b.click(); else b.focus(); } } else if (e.key === 'Escape' && adk.q) { e.stopPropagation(); adk.q = ''; adkMods(); adkMark(); } });
+  box.append(el('div', { class: 'adk-mh' }, el('b', { text: 'Модули' }), el('div', { class: 'flex1' }), adkBtn('plus', 'Новый модуль', adkNewModule), adkBtn('folder', 'Все файлы проекта', () => { settings.sidebar = !settings.sidebar; saveSettings(); applyLayout(); })), el('div', { class: 'adk-find' }, find), list);
+  if (had) { find.focus(); find.setSelectionRange(find.value.length, find.value.length); }
+  const words = adk.q.toLowerCase().split(/\s+/).filter(Boolean), hit = s => words.every(x => s.toLowerCase().includes(x));
+  if (words.length) for (const R of G.ribbons) if (R.path === adk.rib && R.root) ribWalk(R.root, (e, p) => { if (p.length && !/^(ribbon|tabs)$/.test(e.local) && e.local !== 'item' && (e.attrs.label || e.nodeId) && hit(adnDyn(e))) list.append(el('button', { class: 'adn-row', type: 'button', style: { '--bc': 'var(--c-ai)' }, onclick: () => { adk.view = 'ribbon'; adkSelect(p, true); } }, el('span', { class: 'adn-dot' }), el('span', { class: 'adn-nm', text: adnDyn(e) }), el('span', { class: 'adn-meta', text: 'на ленте' }))); });
   for (const M of adkModOrder()) {
-    const [kind, color, ic] = ADN_KIND[M.kind], open = M.path === cur || adk.open.has(M.id), t = findTabByPath(M.path);
-    list.append(el('button', { class: 'adn-grp' + (open ? ' open' : '') + (M.path === cur ? ' sel' : ''), type: 'button', title: `${kind} — ${M.path}`, 'aria-expanded': open ? 'true' : 'false', style: { '--bc': `var(${color})` }, html: icon('chevron-right') + icon(ic), onclick: () => { if (M.path === cur) { if (!adk.open.delete(M.id)) adk.open.add(M.id); } else { adk.open.add(M.id); adkCode(M.path).then(() => adkRender()); return; } adkMods(); adkMark(); } },
+    const [kind, color, ic] = ADN_KIND[M.kind], whole = hit(M.name), procs = [...M.procs.values()].filter(p => whole || hit(p.name)), open = words.length > 0 || M.path === cur || adk.open.has(M.id), t = findTabByPath(M.path);
+    if (words.length && !whole && !procs.length) continue;
+    list.append(el('button', { class: 'adn-grp' + (open ? ' open' : '') + (M.path === cur ? ' sel' : ''), type: 'button', title: `${kind} — ${M.path}`, 'aria-expanded': open ? 'true' : 'false', style: { '--bc': `var(${color})` }, html: icon('chevron-right') + icon(ic), onclick: () => { if (M.path === cur) { if (!adk.open.delete(M.id)) adk.open.add(M.id); } else { adk.open.add(M.id); adkCode(M.path).then(() => adkRender()); return; } adkMods(); adkMark(); }, oncontextmenu: e => { e.preventDefault(); adkModMenu(M, e.clientX, e.clientY); } },
       el('span', { class: 'adn-nm', text: M.name + (t && isDirty(t) ? ' •' : '') }), el('span', { class: 'adn-meta', text: M.procs.size || '' })));
-    if (open) for (const p of M.procs.values()) list.append(el('button', { class: 'adn-row' + (p.dead ? ' dead' : ''), type: 'button', dataset: { id: p.id }, title: `${p.scope} ${p.kind} ${p.name}(${p.params.join(', ')})`, style: { paddingLeft: '24px', '--bc': `var(${p.entry === 'ribbon' ? '--c-ai' : color})` }, onclick: () => adkCode(p.path, p.line, true) }, el('span', { class: 'adn-dot' }), el('span', { class: 'adn-nm', text: p.name }), p.entry === 'ribbon' ? el('span', { class: 'adn-meta', text: 'лента' }) : null));
+    if (open) for (const p of procs) list.append(el('button', { class: 'adn-row' + (p.dead ? ' dead' : ''), type: 'button', dataset: { id: p.id }, title: `${p.scope} ${p.kind} ${p.name}(${p.params.join(', ')})`, style: { paddingLeft: '24px', '--bc': `var(${p.entry === 'ribbon' ? '--c-ai' : color})` }, onclick: () => adkCode(p.path, p.line, true), oncontextmenu: e => { e.preventDefault(); adkProcMenu(p, e.clientX, e.clientY); } }, el('span', { class: 'adn-dot' }), el('span', { class: 'adn-nm', text: p.name }), p.entry === 'ribbon' ? el('span', { class: 'adn-meta', text: 'лента' }) : null));
   }
   list.scrollTop = top;
 }
@@ -436,7 +453,7 @@ async function adkNewModule() {
   const cls = /\.cls$/i.test(r.trim()), name = r.trim().replace(/\.(cls|bas)$/i, ''), path = `${OFFICE_DIRS[cls ? 'cls' : 'bas']}/${name}.${cls ? 'cls' : 'bas'}`;
   try {
     await writeFileAt(state.project.handle, path, encodeText(`Attribute VB_Name = "${name}"\r\nOption Explicit\r\n\r\n`, 'windows-1251').bytes); await treeAfterWrite(path);
-    await adkCode(path, 4, true); adk.full = true; await adkRefresh();
+    await adkCode(path, 4, true); adnTouch(); adk.full = true; await adkRefresh();
   } catch (e) { toast('Не удалось создать модуль: ' + e.message, 'error', 5000); }
 }
 
@@ -449,14 +466,15 @@ function adkCursor() {
   }
   const n = adnAtCursor(false); adk.proc = n && n.type === 'proc' ? n.id : '';
   const box = $('#adnMods .adn-grp.sel'); if (!adkPhone() && (box ? box.title.split(' — ').pop() : '') !== (t.type === 'vba' ? t.path : '')) adkMods();
-  if (was !== adk.proc || !box) adkMark();
+  if (was !== adk.proc || !box) adkMark(); else adkPath();
 }
 const adkCursorSoon = debounce(adkCursor, 120);
 /** Подсветить процедуру в списке и кнопки, которые её запускают */
 function adkMark() {
+  adkPath();
   for (const r of $$('#adnMods .adn-row')) r.classList.toggle('sel', !!adk.proc && r.dataset.id === adk.proc);
   const s = $('#adnMods .adn-row.sel'); if (s && s.scrollIntoView) s.scrollIntoView({ block: 'nearest' });
   const R = adk.view === 'ribbon' && adkR(); if (!R || !R.root) return;
   for (const b of $$('.adk-canvas .adn-ctl')) { const n = ribAt(R.root, b.dataset.p.split('.').map(Number)), g = n && n.nodeId && adn.G.nodes.get(n.nodeId); b.classList.toggle('linked', !!(adk.proc && g && g.callbacks.some(c => c.to === adk.proc))); }
 }
-cmd('addinEdit', 'Надстройка: лента и код вместе', () => adk.on ? adkHide() : adkShow());
+cmd('addinEdit', 'Надстройка: редактор (лента, свойства, модули, код)', () => adk.on ? adkHide() : adkShow());

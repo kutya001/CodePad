@@ -13,7 +13,7 @@
    Версию держите равной APP_VERSION (npm run check сверяет). SW_BUILD
    при публикации заменяется на номер коммита (.github/workflows).
    ============================================================ */
-const SW_VERSION = '3.2';
+const SW_VERSION = '3.3';
 const SW_BUILD = '__BUILD__';
 const SHELL_CACHE = 'codepad-shell-' + SW_VERSION + '-' + SW_BUILD;
 const CDN_CACHE = 'codepad-cdn-v1';

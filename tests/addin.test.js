@@ -292,3 +292,36 @@ test('Лента: параметры макроса дописываются, и
   assert.equal(C.vbaAddParams('Sub Тест\nEnd Sub', 1, w), 'Sub Тест(control As IRibbonControl, pressed As Boolean)\nEnd Sub');
   assert.equal(C.vbaAddParams('Sub A(a, b, c)', 1, w), 'Sub A(a, b, c)');
 });
+const REN = {
+  modules: [
+    { path: 'A.bas', name: 'A', kind: 'bas', text: 'Attribute VB_Name = "A"\r\nPublic Sub Go(control As IRibbonControl)\r\nAttribute Go.VB_ProcData.VB_Invoke_Func = "q\\n14"\r\n    Calc 1: Calc 2 \' Calc\r\n    B.Calc _\r\n        3\r\n    MsgBox "Calc"\r\n    Application.Run "B.Calc", 1\r\nEnd Sub' },
+    { path: 'B.bas', name: 'B', kind: 'bas', text: 'Attribute VB_Name = "B"\r\n\' считает\r\nPublic Function Calc(x)\r\n    Calc = x\r\nEnd Function\r\n\r\nPrivate Sub Help(Calc2)\r\n    o.Calc 5\r\nEnd Sub' },
+    { path: 'C.bas', name: 'C', kind: 'bas', text: 'Attribute VB_Name = "C"\r\nSub T()\r\n    Dim Calc\r\n    Calc = 1\r\nEnd Sub' },
+  ],
+  ribbons: [{ path: 'r.xml', text: '<customUI><ribbon><tabs><tab id="t"><group id="g"><button id="a" onAction="Go"/><button id="b" onAction="A.Go"/></group></tab></tabs></ribbon></customUI>' }],
+  parts: [{ path: 'p.xml', text: '<x macro="[0]!Go"/><x macro="[0]!A.Go"/>' }],
+};
+test('Надстройка: переименование макроса и модуля везде', () => {
+  const G = C.vbaLinks(REN), n = id => G.nodes.get(id);
+  let r = C.vbaRename(G, REN, n('p:b.calc'), 'Счёт');
+  assert.equal(r.get('A.bas'), REN.modules[0].text.replace("Calc 1: Calc 2 '", "Счёт 1: Счёт 2 '").replace('B.Calc _', 'B.Счёт _').replace('"B.Calc"', '"B.Счёт"'));
+  assert.equal(r.get('B.bas'), REN.modules[1].text.replace('Function Calc(', 'Function Счёт(').replace('Calc = x', 'Счёт = x'));
+  eq([...r.keys()].sort(), ['A.bas', 'B.bas'], 'переменная Calc в C не тронута');
+  r = C.vbaRename(G, REN, n('p:a.go'), 'Пуск');
+  assert.ok(r.get('A.bas').includes('Sub Пуск(') && r.get('A.bas').includes('Attribute Пуск.VB_ProcData'));
+  assert.ok(/onAction="Пуск".*onAction="A\.Пуск"/.test(r.get('r.xml'))); assert.equal(r.get('p.xml'), '<x macro="[0]!Пуск"/><x macro="[0]!A.Пуск"/>');
+  r = C.vbaRename(G, REN, n('m:a'), 'Main');
+  assert.ok(r.get('A.bas').startsWith('Attribute VB_Name = "Main"')); assert.ok(/onAction="Go".*onAction="Main\.Go"/.test(r.get('r.xml'))); assert.ok(r.get('p.xml').includes('Main.Go'));
+  r = C.vbaRename(G, REN, n('m:b'), 'Calcs'); assert.ok(r.get('A.bas').includes('Calcs.Calc _') && r.get('A.bas').includes('"Calcs.Calc"'));
+  for (const [id, name, re] of [['p:a.go', 'Calc', /уже есть/], ['p:a.go', 'B', /модуль/], ['p:a.go', 'Next', /служебное/], ['p:a.go', '1a', /буквы/], ['p:b.calc', 'control', /занято/]]) assert.match(C.vbaRenameWhy(G, n(id), name), re, name);
+  assert.equal(C.vbaRenameWhy(G, n('p:a.go'), 'GO'), '');
+  // после переименования связи те же
+  const next = { ...REN, modules: REN.modules.map(m => ({ ...m, text: C.vbaRename(G, REN, n('p:b.calc'), 'Счёт').get(m.path) || m.text })) };
+  assert.equal(C.vbaLinks(next).edges.length, G.edges.length);
+});
+test('Надстройка: удаление процедуры, имя из подписи', () => {
+  const G = C.vbaLinks(REN);
+  assert.equal(C.vbaDropProc(REN.modules[1].text, G.nodes.get('p:b.calc')), 'Attribute VB_Name = "B"\r\n\r\nPrivate Sub Help(Calc2)\r\n    o.Calc 5\r\nEnd Sub');
+  eq(['Посчитать НДС', '1С отчёт', 'Next', 'ө'].map(C.vbaNameFrom), ['ПосчитатьНДС', 'Кн1СОтчёт', 'NextКн', '']);
+  assert.equal(C.vbaFreeName(G, 'Calc'), 'Calc2');
+});

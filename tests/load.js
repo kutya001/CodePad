@@ -9,7 +9,7 @@ const vm = require('vm');
 const ROOT = path.join(__dirname, '..');
 const HEADLESS = new Set([
   'js/core/config.js', 'js/core/utils.js', 'js/core/state.js', 'js/core/icons.js', 'js/core/zip.js', 'js/fs/encoding.js', 'js/fs/ovba.js', 'js/fs/office.js',
-  'js/lang/types.js', 'js/lang/syntax-grammar.js', 'js/lang/syntax.js', 'js/lang/sql.js', 'js/lang/json.js', 'js/lang/vba.js', 'js/lang/xml.js', 'js/lang/vba-links.js', 'js/lang/ribbon.js', 'js/lang/text-ops.js', 'js/lang/smart.js', 'js/lang/markdown.js', 'js/lang/md-edit.js', 'js/lang/web.js',
+  'js/lang/types.js', 'js/lang/syntax-grammar.js', 'js/lang/syntax.js', 'js/lang/sql.js', 'js/lang/json.js', 'js/lang/vba.js', 'js/lang/xml.js', 'js/lang/vba-links.js', 'js/lang/ribbon.js', 'js/lang/vba-rename.js', 'js/lang/text-ops.js', 'js/lang/smart.js', 'js/lang/markdown.js', 'js/lang/md-edit.js', 'js/lang/web.js',
   'js/design/model.js', 'js/design/kit.js', 'js/design/blocks.js', 'js/design/pages.js', 'js/db/schema.js', 'js/ai/providers.js', 'js/ai/memory.js', 'js/ai/files.js',
 ]);
 

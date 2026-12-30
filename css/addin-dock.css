@@ -9,6 +9,7 @@
 .adk-file { width: auto; height: 28px; padding: 0 6px; }
 .adk-bad { color: var(--err); }
 .adk-body { flex: 1; min-height: 0; display: flex; }
+.adk-body.fold { display: none; }
 .adk-canvas { flex: 1; min-width: 0; overflow: auto; padding: 0 10px 10px; background: var(--panel2); display: flex; flex-direction: column; }
 .adk-tabs { display: flex; align-items: flex-end; gap: 2px; padding: 6px 0 0; flex: none; }
 .adk-tab { padding: 6px 14px; border: 1px solid transparent; border-bottom: 0; border-radius: 6px 6px 0 0; background: none; color: var(--text2); font: inherit; font-size: 12.5px; white-space: nowrap; cursor: pointer; }
@@ -40,11 +41,11 @@
 .adk-canvas .adn-ctl:not(.big).adk-before { box-shadow: 0 -3px 0 var(--accent); } .adk-canvas .adn-ctl:not(.big).adk-after { box-shadow: 0 3px 0 var(--accent); }
 .adk-canvas .adn-formwrap { overflow: visible; padding: 12px 4px; }
 
-.adk-props { width: 330px; flex: none; overflow: auto; padding: 8px 10px 12px; border-left: 1px solid var(--border); display: flex; flex-direction: column; gap: 6px; }
+.adk-props { width: 300px; flex: none; overflow: auto; outline: none; background: var(--panel); padding: 8px 12px 14px; border-left: 1px solid var(--border); display: flex; flex-direction: column; gap: 6px; }
 .adk-ph { display: flex; align-items: center; gap: 4px; min-height: 28px; font-size: 13px; }
 .adk-ph b { white-space: nowrap; }
 .adk-ph code { font: 11.5px var(--font-mono); color: var(--muted); margin-left: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.adk-f { display: grid; grid-template-columns: 112px minmax(0, 1fr); align-items: center; gap: 3px 8px; font-size: 12.5px; color: var(--text2); flex: none; }
+.adk-f { display: grid; grid-template-columns: 96px minmax(0, 1fr); align-items: center; gap: 3px 8px; font-size: 12.5px; color: var(--text2); flex: none; }
 .adk-f .cp-input { height: 28px; min-width: 0; width: 100%; }
 .adk-in { display: flex; gap: 4px; min-width: 0; align-items: center; } .adk-in .btn, .adk-in .icon-btn { flex: none; }
 .adk-mac { font-family: var(--font-mono); font-size: 12px; }
@@ -63,8 +64,8 @@
 .adk-mh { display: flex; align-items: center; gap: 2px; padding: 5px 6px 5px 12px; font-size: 12.5px; border-bottom: 1px solid var(--border); flex: none; }
 #adnMods .adn-list { padding: 4px 6px 12px; }
 
-@media (max-width: 1100px) { .adk-props { width: 270px; } .adk-f { grid-template-columns: 90px minmax(0, 1fr); } #adnMods { width: 176px; } }
-.phone #adnDock { height: 52% !important; }
+@media (max-width: 1100px) { .adk-props { width: 248px; } .adk-f { grid-template-columns: 78px minmax(0, 1fr); } #adnMods { width: 176px; } }
+.phone #adnDock { height: 50% !important; }
 .phone #splitAdn { display: none; }
 .phone .adk-bar { gap: 3px; overflow-x: auto; border-bottom-width: 1px; } .phone .adk-bar .btn span, .phone .adk-bar .seg-btn span { display: none; } .phone .adk-bar .adk-bad span { display: inline; }
 .phone .adk-body { flex-direction: column; overflow: auto; }
@@ -73,3 +74,25 @@
 .phone .adk-f .cp-input { height: 40px; }
 .phone .adk-wide { display: none; }
 .phone .adk-bar .btn, .phone .adk-bar .icon-btn { flex: none; min-width: 34px; padding: 0 8px; } .phone .adk-bar .icon-btn { width: 34px; padding: 0; }
+
+/* состояние файла, цепочка вызовов, мастер кнопки, ошибки */
+#adkState { display: flex; align-items: center; gap: 8px; flex: none; }
+.adk-note { font-size: 12px; color: var(--muted); white-space: nowrap; }
+.adk-out { color: var(--warn); }
+.adk-bad.on { background: color-mix(in srgb, var(--err) 14%, transparent); }
+#adnPath { display: flex; align-items: center; gap: 5px; padding: 4px 10px; border-bottom: 1px solid var(--border); background: var(--panel); font-size: 12px; overflow-x: auto; scrollbar-width: none; flex: none; min-height: 32px; }
+#adnPath[hidden] { display: none; }
+#adnPath > * { flex: none; } #adnPath > .flex1 { flex: 1 1 0; }
+#adnPath b { font-family: var(--font-mono); font-size: 12px; }
+#adnPath .adn-chip { max-width: 190px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 2px 9px; }
+.adk-arr { color: var(--muted); display: grid; } .adk-arr .ic { width: 13px; height: 13px; }
+.adk-find { padding: 6px 8px 2px; } .adk-find .cp-input { width: 100%; height: 28px; }
+.adk-more { flex: none; } .adk-more summary { cursor: pointer; font-size: 12.5px; color: var(--text2); padding: 5px 0; } .adk-more .adk-f { margin-top: 6px; }
+.adk-inline { position: fixed; z-index: 720; height: 28px; pointer-events: auto; }
+.adk-new .field-hint { min-height: 18px; margin: 4px 0 0; } .adk-new .field-hint.bad { color: var(--err); }
+.adk-new .check { margin-top: 4px; }
+.adk-icons.mini { grid-template-columns: repeat(auto-fill, minmax(36px, 1fr)); max-height: 128px; overflow: auto; } .adk-icons.mini .adk-tile { padding: 8px 0; }
+.adk-err { display: flex; flex-direction: column; gap: 7px; padding: 8px 10px; border: 1px solid var(--border); border-left: 3px solid var(--err); border-radius: 5px; font-size: 12.5px; line-height: 1.4; overflow-wrap: anywhere; flex: none; }
+.adk-err.warning { border-left-color: var(--warn); }
+.phone .adk-note { display: none; } .phone .adk-icons.mini { max-height: 170px; }
+.phone #adnPath { padding: 6px 10px; } .phone #adnPath .adn-chip { padding: 5px 11px; }

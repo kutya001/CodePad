@@ -223,7 +223,7 @@ async function projectFileExists(path) {
 }
 
 /* ---------- ZIP ---------- */
-async function collectZipEntries(dirHandle) {
+async function collectZipEntries(dirHandle, skip = null) {
   const out = [];
   const walk = async (h, prefix) => {
     let any = false;
@@ -231,7 +231,7 @@ async function collectZipEntries(dirHandle) {
     for await (const [name, ch] of h.entries()) entries.push([name, ch]);
     entries.sort((a, b) => a[0].localeCompare(b[0]));
     for (const [name, ch] of entries) {
-      if (ch.kind === 'directory') { if (IGNORED_DIRS.has(name)) continue; any = true; await walk(ch, prefix + name + '/'); }
+      if (ch.kind === 'directory') { if (IGNORED_DIRS.has(name) || (skip && skip(prefix + name + '/'))) continue; any = true; await walk(ch, prefix + name + '/'); }
       else { any = true; const f = await ch.getFile(); out.push({ path: prefix + name, data: new Uint8Array(await f.arrayBuffer()), date: new Date(f.lastModified || Date.now()) }); }
     }
     if (!any && prefix) out.push({ path: prefix });
