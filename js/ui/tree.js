@@ -94,7 +94,7 @@ async function refreshTree() {
   if (!state.project) return;
   const reload = async n => { await loadChildren(n); for (const c of n.children) if (c.kind === 'directory' && c.expanded) await reload(c); };
   await reload(state.project.root);
-  state.fileIndex = null;
+  state.fileIndex = null; adkFiles();
   renderTree();
 }
 function expandedPaths() {
@@ -135,7 +135,7 @@ function findNodeByPath(path) {
 /** После изменений файлов извне дерева: перечитать папку пути и показать */
 async function treeAfterWrite(path) {
   if (!state.project) return;
-  state.fileIndex = null;
+  state.fileIndex = null; adkFiles();
   let node = state.project.root;
   await loadChildren(node);
   for (const s of dirOf(path).split('/').filter(Boolean)) {
@@ -269,6 +269,7 @@ async function nodeRename(node) {
     }
     if (state.webPage && (state.webPage === oldPath || state.webPage.startsWith(oldPath + '/'))) state.webPage = newPath + state.webPage.slice(oldPath.length);
     renderTree(); renderTabs(); updateTitle(); saveSessionSoon();
+    adkFiles();
     toast('Переименовано', 'ok', 1400);
   } catch (e) { toast('Не удалось переименовать: ' + e.message, 'error'); }
 }
@@ -282,7 +283,7 @@ async function nodeDelete(node) {
   try {
     for (const t of state.tabs.slice()) if (t.projectId === state.project.id && t.path && (t.path === node.path || t.path.startsWith(node.path + '/'))) await closeTab(t, { force: true });
     await node.parent.handle.removeEntry(node.name, { recursive: isDir });
-    await loadChildren(node.parent); state.fileIndex = null; renderTree();
+    await loadChildren(node.parent); state.fileIndex = null; renderTree(); adkFiles();
     toast('Удалено: ' + node.name, 'ok', 1400);
   } catch (e) { toast('Не удалось удалить: ' + e.message, 'error'); }
 }

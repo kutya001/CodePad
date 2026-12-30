@@ -251,7 +251,7 @@ function vbaLinks({ modules = [], ribbons = [], parts = [], book = '' }) {
   const ribs = [], stubs = [];
   for (const R of ribbons) {
     const { root, error } = xmlParse(R.text);
-    const rib = { path: R.path, root, error, controls: [] }; ribs.push(rib);
+    const rib = { path: R.path, text: R.text, root, error, controls: [] }; ribs.push(rib);
     if (error) prob('error', `Лента: строка ${error.line}: ${error.message}`, { path: R.path, line: error.line });
     if (!root) continue;
     const ids = new Map(), lines = R.text.split('\n'), starts = []; let o = 0; for (const l of lines) { starts.push(o); o += l.length + 1; }

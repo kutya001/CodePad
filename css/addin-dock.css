@@ -1,0 +1,75 @@
+/* Надстройка: совмещённый режим — лента и свойства сверху, модули слева, код в центре */
+#adnDock { flex: none; display: flex; flex-direction: column; min-height: 0; background: var(--panel); outline: none; }
+#adnDock[hidden], #adnMods[hidden], .adk-props[hidden] { display: none; }
+#splitAdn { width: auto; height: 5px; cursor: row-resize; }
+#splitAdn::after { inset: -3px 0; }
+.adk-bar { display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-bottom: 1px solid var(--border); flex: none; }
+.adk-bar .segment { --tc: var(--c-ai); flex: none; }
+.adk-bar .btn { flex: none; }
+.adk-file { width: auto; height: 28px; padding: 0 6px; }
+.adk-bad { color: var(--err); }
+.adk-body { flex: 1; min-height: 0; display: flex; }
+.adk-canvas { flex: 1; min-width: 0; overflow: auto; padding: 0 10px 10px; background: var(--panel2); display: flex; flex-direction: column; }
+.adk-tabs { display: flex; align-items: flex-end; gap: 2px; padding: 6px 0 0; flex: none; }
+.adk-tab { padding: 6px 14px; border: 1px solid transparent; border-bottom: 0; border-radius: 6px 6px 0 0; background: none; color: var(--text2); font: inherit; font-size: 12.5px; white-space: nowrap; cursor: pointer; }
+.adk-tab:hover { background: var(--hover); }
+.adk-tab.on { background: var(--panel); border-color: var(--border); color: var(--text); font-weight: 600; }
+.adk-tab.sel { box-shadow: inset 0 2px 0 var(--accent); }
+.adk-root { border: 0; background: none; color: var(--muted); padding: 4px 6px; border-radius: 5px; cursor: pointer; }
+.adk-root:hover, .adk-root.sel { background: var(--hover); color: var(--accent); }
+.adk-root .ic { width: 15px; height: 15px; display: block; }
+.adk-canvas .adn-tab { margin: 0; border-radius: 0 7px 7px 7px; flex: none; }
+.adk-canvas .adn-group { position: relative; }
+.adk-canvas .adn-group.sel { background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.adk-canvas .adn-group-name { border: 0; background: none; font: inherit; font-size: 11px; border-radius: 4px; padding: 3px 6px; margin-top: 5px; cursor: pointer; }
+.adk-canvas .adn-group-name:hover { background: var(--hover); color: var(--text); }
+.adk-canvas .adn-group.sel .adn-group-name { color: var(--accent); font-weight: 600; }
+.adk-grow { display: flex; gap: 2px; min-height: 100px; }
+.adk-plus { align-self: center; opacity: .35; }
+.adn-group:hover .adk-plus, .adk-plus:focus-visible { opacity: 1; }
+.adk-newgrp { align-self: stretch; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; min-width: 70px; border: 0; background: none; color: var(--muted); font: inherit; font-size: 11px; cursor: pointer; }
+.adk-newgrp:hover { background: var(--hover); color: var(--text); }
+.adk-newgrp .ic { width: 16px; height: 16px; }
+.adk-canvas .adn-ctl { position: relative; }
+.adk-canvas .adn-ctl.sub { margin-left: 10px; border-left: 2px solid var(--border2); border-radius: 0 5px 5px 0; }
+.adk-canvas .adn-ctl.linked { background: color-mix(in srgb, var(--c-vba) 16%, transparent); }
+.adk-canvas .adn-ctl.sel { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.adk-canvas .adn-sep { border: 0; padding: 0; margin: 0 -1px; width: 7px; cursor: pointer; background: linear-gradient(var(--border), var(--border)) center / 1px 100% no-repeat; }
+.adk-canvas .adn-sep.sel, .adk-canvas .adn-sep:hover { background: linear-gradient(var(--accent), var(--accent)) center / 3px 100% no-repeat; }
+.adk-before { box-shadow: -3px 0 0 var(--accent); } .adk-after { box-shadow: 3px 0 0 var(--accent); } .adk-into { box-shadow: inset 0 0 0 2px var(--accent); }
+.adk-canvas .adn-ctl:not(.big).adk-before { box-shadow: 0 -3px 0 var(--accent); } .adk-canvas .adn-ctl:not(.big).adk-after { box-shadow: 0 3px 0 var(--accent); }
+.adk-canvas .adn-formwrap { overflow: visible; padding: 12px 4px; }
+
+.adk-props { width: 330px; flex: none; overflow: auto; padding: 8px 10px 12px; border-left: 1px solid var(--border); display: flex; flex-direction: column; gap: 6px; }
+.adk-ph { display: flex; align-items: center; gap: 4px; min-height: 28px; font-size: 13px; }
+.adk-ph b { white-space: nowrap; }
+.adk-ph code { font: 11.5px var(--font-mono); color: var(--muted); margin-left: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.adk-f { display: grid; grid-template-columns: 112px minmax(0, 1fr); align-items: center; gap: 3px 8px; font-size: 12.5px; color: var(--text2); flex: none; }
+.adk-f .cp-input { height: 28px; min-width: 0; width: 100%; }
+.adk-in { display: flex; gap: 4px; min-width: 0; align-items: center; } .adk-in .btn, .adk-in .icon-btn { flex: none; }
+.adk-mac { font-family: var(--font-mono); font-size: 12px; }
+.adk-img { flex: 0 1 auto !important; min-width: 0; justify-content: flex-start; } .adk-img > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.adk-warn { grid-column: 2; display: flex; gap: 6px; align-items: center; justify-content: space-between; color: var(--err); font-size: 11.5px; line-height: 1.35; overflow-wrap: anywhere; }
+.adk-warn .btn { flex: none; }
+.adk-tip { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; line-height: 1.45; color: var(--muted); } .adk-tip b { color: var(--text); }
+.adk-sub { font-size: 12px; font-weight: 600; color: var(--muted); margin-top: 6px; }
+.adk-evs { display: flex; flex-wrap: wrap; gap: 5px; }
+.adk-icons { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 5px; margin-bottom: 10px; }
+.adk-tile { display: flex; flex-direction: column; align-items: center; gap: 5px; padding: 8px 4px; border: 1px solid var(--border); border-radius: 6px; background: none; color: var(--text2); font: inherit; font-size: 11px; line-height: 1.2; text-align: center; overflow-wrap: anywhere; cursor: pointer; }
+.adk-tile:hover { background: var(--hover); } .adk-tile.on { border-color: var(--accent); color: var(--text); }
+.adk-tile .ic, .adk-tile img { width: 18px; height: 18px; object-fit: contain; }
+
+#adnMods { width: 216px; flex: none; display: flex; flex-direction: column; min-height: 0; background: var(--panel); border-right: 1px solid var(--border); }
+.adk-mh { display: flex; align-items: center; gap: 2px; padding: 5px 6px 5px 12px; font-size: 12.5px; border-bottom: 1px solid var(--border); flex: none; }
+#adnMods .adn-list { padding: 4px 6px 12px; }
+
+@media (max-width: 1100px) { .adk-props { width: 270px; } .adk-f { grid-template-columns: 90px minmax(0, 1fr); } #adnMods { width: 176px; } }
+.phone #adnDock { height: 52% !important; }
+.phone #splitAdn { display: none; }
+.phone .adk-bar { gap: 3px; overflow-x: auto; border-bottom-width: 1px; } .phone .adk-bar .btn span, .phone .adk-bar .seg-btn span { display: none; } .phone .adk-bar .adk-bad span { display: inline; }
+.phone .adk-body { flex-direction: column; overflow: auto; }
+.phone .adk-canvas { flex: none; overflow-x: auto; }
+.phone .adk-props { width: auto; border-left: 0; border-top: 1px solid var(--border); overflow: visible; flex: none; }
+.phone .adk-f .cp-input { height: 40px; }
+.phone .adk-wide { display: none; }
+.phone .adk-bar .btn, .phone .adk-bar .icon-btn { flex: none; min-width: 34px; padding: 0 8px; } .phone .adk-bar .icon-btn { width: 34px; padding: 0; }

@@ -116,6 +116,7 @@
 .adn-fc.t-Frame > span { position: absolute; top: 0; left: 6px; color: var(--text2); }
 .adn-fc.t-Image, .adn-fc.t-Control { border-style: dashed; color: var(--muted); }
 .adn-fc.wired { border: 1.5px solid var(--c-html); }
+.adn-fc.sel { outline: 2px solid var(--accent); outline-offset: 1px; }
 .adn-fc:hover { outline: 2px solid var(--accent); outline-offset: -1px; }
 
 /* проверка */
