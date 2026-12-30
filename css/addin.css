@@ -1,0 +1,141 @@
+/* Надстройки Office: полоса над деревом, окно связей, эскизы ленты и форм */
+.adn-bar { display: flex; gap: 6px; align-items: center; padding: 6px 8px 8px; border-bottom: 1px solid var(--border); margin-bottom: 4px; }
+.adn-bar .btn { flex: 1; justify-content: center; min-width: 0; }
+.adn-sum { display: flex; flex-direction: column; gap: 3px; padding: 10px 12px; border-radius: 7px; background: var(--panel2); margin-bottom: 8px; }
+.adn-sum b { overflow-wrap: anywhere; }
+.adn-sum span { color: var(--text2); font-size: 12.5px; }
+.adn-notes { margin: 8px 0; padding-left: 20px; font-size: 13px; line-height: 1.5; color: var(--text2); overflow-wrap: anywhere; }
+.adn-notes .warn { color: var(--warn); }
+
+.adn { position: fixed; inset: 0; z-index: 700; display: flex; flex-direction: column; background: var(--bg); color: var(--text); outline: none; }
+.adn[hidden] { display: none; }
+.adn-head { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-bottom: 1px solid var(--border); background: var(--panel); flex: none; }
+.adn-title { min-width: 0; max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.adn-tolist, .btn.adn-phone { display: none; }
+.adn .segment { --tc: var(--c-vba); }
+.adn-cnt { font-style: normal; font-size: 10.5px; line-height: 15px; min-width: 15px; padding: 0 4px; border-radius: 8px; background: var(--err); color: #fff; text-align: center; }
+.adn-body { flex: 1; display: flex; min-height: 0; }
+.adn-side { width: 280px; flex: none; display: flex; flex-direction: column; gap: 8px; padding: 10px 8px; border-right: 1px solid var(--border); background: var(--panel); min-height: 0; }
+.adn-list { flex: 1; overflow: auto; }
+.adn-row, .adn-grp { display: flex; align-items: center; gap: 7px; width: 100%; padding: 4px 8px; border: 0; border-radius: 5px; background: none; color: inherit; font: inherit; font-size: 12.5px; text-align: left; cursor: pointer; }
+.adn-row:hover, .adn-grp:hover { background: var(--hover); }
+.adn-row.sel, .adn-grp.sel { background: color-mix(in srgb, var(--bc) 18%, transparent); }
+.adn-grp { font-weight: 600; margin-top: 3px; }
+.adn-grp .ic { width: 14px; height: 14px; flex: none; }
+.adn-grp .ic:first-child { width: 12px; height: 12px; color: var(--muted); transition: transform .12s; }
+.adn-grp.open .ic:first-child { transform: rotate(90deg); }
+.adn-grp .ic:nth-child(2) { color: var(--bc); }
+.adn-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--bc); flex: none; }
+.adn-nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.adn-meta { flex: 0 1 auto; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; font-weight: 400; color: var(--muted); }
+.adn-row.dead .adn-nm { color: var(--muted); }
+.adn-none { padding: 14px; color: var(--muted); font-size: 13px; }
+
+.adn-main { flex: 1; min-width: 0; display: flex; flex-direction: column; background: var(--editor-bg); overflow: hidden; }
+.adn-hint, .adn-foot { padding: 8px 14px; font-size: 12.5px; color: var(--muted); flex: none; }
+.adn-empty { margin: auto; padding: 30px; max-width: 420px; display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; color: var(--muted); }
+.adn-empty b { color: var(--text); font-size: 15px; }
+.adn-empty > div .ic { width: 34px; height: 34px; opacity: .6; }
+.adn-info { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 14px; border-bottom: 1px solid var(--border); border-left: 3px solid var(--bc); background: var(--panel); flex: none; }
+.adn-info-main { flex: 1 1 260px; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 8px; overflow-wrap: anywhere; }
+.adn-info-main b { font-size: 15px; }
+.adn-info-main code { font: 12px var(--font-mono); color: var(--text2); }
+.adn-kind { font-size: 11.5px; color: var(--bc); }
+.adn-info-act { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.adn-depth { width: auto; height: 28px; padding: 0 6px; }
+.adn-cb { border: 1px solid var(--border2); background: none; color: var(--text2); border-radius: 5px; padding: 3px 8px; font: 12px var(--font-mono); cursor: pointer; }
+.adn-cb:hover { background: var(--hover); }
+.adn-cb i { font-style: normal; color: var(--c-ai); }
+
+/* схема */
+.adn-graph { flex: 1; min-height: 0; overflow: auto; display: flex; }
+.adn-graph.drag { cursor: grabbing; user-select: none; }
+.adn-area { position: relative; margin: auto; flex: none; }
+.adn-area svg { position: absolute; inset: 0; pointer-events: none; }
+.adn-edge { fill: none; stroke: var(--border2); stroke-width: 1.5; pointer-events: stroke; }
+.adn-edge.k-ribbon, .adn-edge.k-sheet, .adn-edge.k-key, .adn-edge.k-formula { stroke: var(--c-ai); }
+.adn-edge.k-event { stroke: var(--c-css); }
+.adn-edge.k-string { stroke-dasharray: 5 4; }
+.adn-edge.k-uses, .adn-edge.k-show { stroke-dasharray: 2 4; }
+.adn-area.hover .adn-edge { opacity: .22; }
+.adn-area.hover .adn-edge.on { opacity: 1; stroke: var(--accent); }
+.adn-box { position: absolute; display: flex; flex-direction: column; justify-content: center; gap: 1px; padding: 0 10px; border: 1px solid var(--border2); border-left: 3px solid var(--bc); border-radius: 6px; background: var(--panel); color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.adn-box b, .adn-box span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.adn-box b { font-size: 12.5px; font-weight: 600; }
+.adn-box span { font-size: 11px; color: var(--muted); }
+.adn-box:hover { background: var(--hover); }
+.adn-box.ui { border-radius: 14px; }
+.adn-box.mod { background: color-mix(in srgb, var(--bc) 9%, var(--panel)); }
+.adn-box.dead { border-style: dashed; }
+.adn-box.cur { border-color: var(--bc); box-shadow: 0 0 0 2px color-mix(in srgb, var(--bc) 35%, transparent); }
+.adn-alone { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 14px; border-top: 1px solid var(--border); font-size: 12.5px; color: var(--muted); max-height: 120px; overflow: auto; flex: none; }
+.adn-chip { border: 1px solid color-mix(in srgb, var(--bc) 45%, transparent); background: color-mix(in srgb, var(--bc) 9%, transparent); color: var(--text); border-radius: 12px; padding: 3px 10px; font: inherit; font-size: 12px; cursor: pointer; }
+.adn-chip:hover, .adn-chip.on { background: color-mix(in srgb, var(--bc) 24%, transparent); }
+.adn-chip.bad { border-color: var(--err); }
+
+/* лента */
+.adn-rib, .adn-check { flex: 1; overflow: auto; padding: 12px 14px; }
+.adn-rib-head { display: flex; align-items: center; gap: 8px; margin: 4px 0 8px; }
+.adn-rib-load { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.adn-tab { border: 1px solid var(--border); border-radius: 7px; background: var(--panel); margin-bottom: 14px; overflow: hidden; }
+.adn-tab-name { padding: 7px 12px; font-weight: 600; font-size: 13px; border-bottom: 1px solid var(--border); }
+.adn-groups { display: flex; overflow-x: auto; }
+.adn-group { display: flex; flex-direction: column; padding: 8px 10px 4px; border-right: 1px solid var(--border); flex: none; }
+.adn-group-name { margin-top: auto; padding-top: 6px; text-align: center; font-size: 11px; color: var(--muted); }
+.adn-ctls { display: grid; grid-template-rows: repeat(3, 32px); grid-auto-flow: column; gap: 2px 6px; }
+.adn-ctl { display: flex; align-items: center; gap: 6px; max-width: 200px; padding: 0 8px; border: 1px solid transparent; border-radius: 5px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.adn-ctl:not(.off):hover { background: var(--hover); border-color: var(--border2); }
+.adn-ctl.off { cursor: default; color: var(--muted); }
+.adn-ctl.bad { border-color: var(--err); }
+.adn-ctl .adn-ctl-nm { font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.adn-ctl .adn-ctl-mac { display: none; }
+.adn-ctl.big { grid-row: span 3; flex-direction: column; justify-content: center; gap: 4px; width: 104px; text-align: center; }
+.adn-ctl.big .adn-ctl-nm { white-space: normal; max-height: 2.6em; line-height: 1.25; }
+.adn-ctl.big .adn-ctl-mac { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 10.5px var(--font-mono); color: var(--c-vba); }
+.adn-ctl.bad .adn-ctl-mac { color: var(--err) !important; }
+.adn-pic { display: grid; place-items: center; width: 18px; height: 18px; color: var(--c-ai); flex: none; }
+.adn-pic .ic, .adn-pic img { width: 16px; height: 16px; object-fit: contain; }
+.adn-ctl.big .adn-pic, .adn-ctl.big .adn-pic .ic, .adn-ctl.big .adn-pic img { width: 30px; height: 30px; }
+.adn-pic:empty { display: none; }
+.adn-ctl.t-editBox .adn-ctl-nm::after, .adn-ctl.t-comboBox .adn-ctl-nm::after, .adn-ctl.t-dropDown .adn-ctl-nm::after { content: ''; display: inline-block; width: 54px; height: 16px; margin-left: 6px; vertical-align: middle; border: 1px solid var(--border2); border-radius: 3px; background: var(--input-bg); }
+.adn-sep { grid-row: span 3; width: 1px; background: var(--border); }
+
+/* формы */
+.adn-formbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 8px 14px; border-bottom: 1px solid var(--border); background: var(--panel); flex: none; font-size: 13px; }
+.adn-check .adn-formbar { border: 1px solid var(--border); border-radius: 7px; margin-bottom: 10px; }
+.adn-formwrap { flex: 1; overflow: auto; padding: 14px; display: flex; }
+.adn-form { margin: auto; flex: none; border: 1px solid var(--border2); border-radius: 7px; overflow: hidden; box-shadow: var(--shadow-sm); background: var(--panel2); }
+.adn-form-title { padding: 6px 10px; font-size: 12.5px; background: var(--panel); border-bottom: 1px solid var(--border); }
+.adn-form-body { position: relative; overflow: hidden; }
+.adn-fc { position: absolute; box-sizing: border-box; font-size: 11px; line-height: 1.25; overflow: hidden; color: var(--text); border: 1px solid var(--border2); border-radius: 3px; cursor: pointer; }
+.adn-fc > span { display: block; padding: 1px 4px; overflow: hidden; text-overflow: ellipsis; }
+.adn-fc.t-CommandButton, .adn-fc.t-ToggleButton { display: grid; place-items: center; background: var(--hover); text-align: center; }
+.adn-fc.t-TextBox, .adn-fc.t-ComboBox, .adn-fc.t-ListBox { background: var(--input-bg); color: var(--muted); }
+.adn-fc.t-Label, .adn-fc.t-CheckBox, .adn-fc.t-OptionButton { border-color: transparent; }
+.adn-fc.t-CheckBox > span::before { content: '☐ '; } .adn-fc.t-OptionButton > span::before { content: '○ '; }
+.adn-fc.t-Frame > span { position: absolute; top: 0; left: 6px; color: var(--text2); }
+.adn-fc.t-Image, .adn-fc.t-Control { border-style: dashed; color: var(--muted); }
+.adn-fc.wired { border: 1.5px solid var(--c-html); }
+.adn-fc:hover { outline: 2px solid var(--accent); outline-offset: -1px; }
+
+/* проверка */
+.adn-check-h { margin: 12px 0 6px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.adn-prob { display: flex; align-items: center; gap: 8px; padding: 7px 10px; margin-bottom: 4px; border-radius: 6px; background: var(--panel); border: 1px solid var(--border); font-size: 13px; }
+.adn-main > .adn-prob { margin: 8px 14px 0; }
+.adn-prob-ic { flex: none; display: grid; color: var(--info); } .adn-prob-ic .ic { width: 16px; height: 16px; }
+.adn-prob.error .adn-prob-ic { color: var(--err); } .adn-prob.warning .adn-prob-ic { color: var(--warn); }
+.adn-prob-t { flex: 1; min-width: 0; overflow-wrap: anywhere; line-height: 1.4; }
+.adn-prob-t i { display: block; font-style: normal; font-size: 11.5px; color: var(--muted); }
+.adn-prob .btn { flex: none; }
+
+@media (max-width: 1100px) { .adn .seg-btn span { display: none; } .adn-side { width: 230px; } }
+@media (max-width: 760px) {
+  .adn-tolist { display: inline-grid; } .btn.adn-phone { display: inline-flex; }
+  .adn-title { display: none; }
+  .adn-head { gap: 4px; padding: 6px; }
+  .adn-head .adn-build span { display: none; }
+  .adn-side { display: none; width: 100%; border-right: 0; }
+  .adn.list .adn-side { display: flex; } .adn.list .adn-main { display: none; }
+  .adn-row, .adn-grp { padding-top: 9px; padding-bottom: 9px; font-size: 14px; }
+  .adn-prob { flex-wrap: wrap; } .adn-prob-t { flex-basis: calc(100% - 30px); }
+}

@@ -164,7 +164,7 @@ cmd('bracketSelect', 'Выделить всё между скобками', trig
 cmd('addNextOcc', 'Добавить следующее вхождение', trig('editor.action.addSelectionToNextFindMatch'), { needsTab: true });
 cmd('findNext', 'Найти далее', trig('editor.action.nextMatchFindAction'), { needsTab: true });
 cmd('findPrev', 'Найти ранее', trig('editor.action.previousMatchFindAction'), { needsTab: true });
-cmd('goDef', 'К определению', trig('editor.action.revealDefinition'), { needsTab: true });
+cmd('goDef', 'К определению', async () => { if (state.active.type !== 'vba' || !(await adnGoDef())) trig('editor.action.revealDefinition')(); }, { needsTab: true });
 cmd('suggest', 'Показать подсказки', trig('editor.action.triggerSuggest'), { needsTab: true });
 cmd('paramHints', 'Параметры функции', trig('editor.action.triggerParameterHints'), { needsTab: true });
 cmd('foldHere', 'Свернуть блок', trig('editor.fold'), { needsTab: true });
@@ -273,7 +273,7 @@ function editorContextInit() {
     if (!has && spot && spot.position) { editor.setPosition(spot.position); if (document.body.classList.contains('phone')) mobSelectWord(); } // долгое касание — слово
     showMenu([
       mi('cut', { icon: 'scissors' }), mi('copy', { icon: 'copy' }), mi('paste', { icon: 'clipboard' }), mi('selectAll'), SEP,
-      t.type === 'vba' ? mi('vbaCopyVbe', { icon: 'copy' }) : null,
+      t.type === 'vba' ? mi('vbaCopyVbe', { icon: 'copy' }) : null, t.type === 'vba' ? mi('vbaLinks', { icon: 'network', label: 'Связи процедуры' }) : null,
       mi('formatDoc', { icon: 'wand', label: has ? 'Форматировать' : 'Форматировать документ' }), mi('comment', { icon: 'comment' }), mi('snippets', { icon: 'code' }),
       msub(TYPES[t.type].label, () => typeMenu(t), { badge: TYPES[t.type].badge, badgeColor: TYPES[t.type].color }), SEP,
       msub('Строки', () => [mi('dupLine'), mi('delLine'), mi('sortLines', { icon: 'sort' }), mi('uniqueLines', { icon: 'list-x' }), mi('lnJoin'), mi('lnNoBlank')], { icon: 'list' }),

@@ -203,6 +203,7 @@ const MENUS = {
     { label: 'Загрузить файлы в проект…', icon: 'upload', disabled: !state.project, run: async () => { const f = await pickFiles(); if (f.length) uploadFilesTo(null, f); } },
     mi('revealActive', { disabled: !(state.active && state.active.path) }), mi('refreshTree', { icon: 'refresh', disabled: !state.project }),
     SEP,
+    msub('Надстройка Excel', () => [mi('addinOpen', { icon: 'folder-open', label: 'Открыть и разложить .xlam…' }), SEP, mi('addinLinks', { icon: 'network', label: 'Связи ленты, форм и макросов' }), mi('addinRibbon', { icon: 'layout', label: 'Лента: создать или открыть', disabled: !adnIs() }), mi('addinReport', { icon: 'file', label: 'Описание связей в Markdown' }), SEP, mi('addinBuild', { icon: 'package', label: 'Собрать файл…', disabled: !adnIs() }), mi('addinRefresh', { icon: 'refresh', label: 'Обновить из файла Excel…', disabled: !adnIs() })], { icon: 'package' }),
     msub('GitHub', () => MENUS_GIT(), { icon: 'github' }),
     SEP,
     mi('closeProject', { disabled: !state.project }),

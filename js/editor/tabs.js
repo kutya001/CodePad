@@ -89,6 +89,7 @@ async function openFileHandle(handle, o = {}) {
   }
   const ext = extOf(file.name);
   if (IMAGE_EXT.has(ext)) { previewImage(file); return null; }
+  if (isOfficeName(file.name)) { await addinOpenFile(file, handle); return null; }
   if (BINARY_EXT.has(ext)) { toast(`«${file.name}» — двоичный файл, его нельзя открыть как текст`, 'warn'); return null; }
   if (file.size > 25 * 1024 * 1024) { toast(`Файл слишком большой (${fmtSize(file.size)})`, 'warn'); return null; }
   if (file.size > 5 * 1024 * 1024 && !(await confirmDialog('Большой файл', `«${file.name}» занимает ${fmtSize(file.size)}. Открыть? Редактор может работать медленнее.`, { okLabel: 'Открыть' }))) return null;
@@ -135,6 +136,7 @@ async function openFileDialog() {
   for (const f of await pickFiles()) await openPlainFile(f);
 }
 async function openPlainFile(file) {
+  if (isOfficeName(file.name)) { await addinOpenFile(file); return; }
   const bytes = new Uint8Array(await file.arrayBuffer());
   const enc = detectEncoding(bytes, extOf(file.name));
   if (isProbablyBinary(bytes) && !enc.startsWith('utf-16')) { toast(`«${file.name}» — двоичный файл`, 'warn'); return; }

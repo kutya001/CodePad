@@ -162,6 +162,22 @@ test('Меню: все пункты и вложенные меню строят�
   } finally { dom.window.close(); }
 });
 
+test('Надстройка: окно связей по открытым модулям VBA', async () => {
+  const { w, errors, dom } = await boot();
+  try {
+    w.newUntitled('vba', 'Attribute VB_Name = "A"\nSub One()\n  Two\nEnd Sub\nPrivate Sub Two()\nEnd Sub');
+    await w.runCmd('vbaLinks');
+    const win = w.document.querySelector('.adn');
+    assert.ok(win && !win.hidden);
+    for (const t of win.querySelectorAll('.seg-btn')) t.click();
+    w.eval("adnSelect('p:a.one')");
+    assert.deepEqual([...win.querySelectorAll('.adn-box b')].map(x => x.textContent), ['One', 'Two']);
+    w.eval('adnClose()');
+    assert.ok(win.hidden);
+    assert.deepEqual(errors, []);
+  } finally { dom.window.close(); }
+});
+
 test('Вкладки: закрытая возвращается с текстом, последняя заменяется чистым листом', async () => {
   const { w, errors, dom } = await boot();
   try {

@@ -32,7 +32,7 @@ const MONACO_LABEL = {
   pascal: 'Pascal', go: 'Go', php: 'PHP', ruby: 'Ruby', r: 'R', plaintext: 'Текст',
 };
 const IMAGE_EXT = new Set(['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'ico', 'avif']);
-const BINARY_EXT = new Set(['xlsx', 'xlsm', 'xlsb', 'xlam', 'xls', 'docx', 'doc', 'pptx', 'pdf', 'zip', '7z', 'rar', 'gz', 'exe', 'dll',
+const BINARY_EXT = new Set(['xlsx', 'xlsm', 'xlsb', 'xlam', 'xltm', 'xls', 'xla', 'docx', 'docm', 'dotm', 'doc', 'pptx', 'pptm', 'ppam', 'potm', 'bin', 'pdf', 'zip', '7z', 'rar', 'gz', 'exe', 'dll',
   'frx', 'mdb', 'accdb', 'bak', 'mdf', 'ldf', 'png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'ico', 'avif', 'mp3', 'mp4', 'webm', 'wav', 'ogg',
   'woff', 'woff2', 'ttf', 'otf', 'eot']);
 

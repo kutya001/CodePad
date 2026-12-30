@@ -11,17 +11,25 @@ const ZIP = (() => {
   })();
   function crc32(b) { let c = 0xFFFFFFFF; for (let i = 0; i < b.length; i++) c = CRC[(c ^ b[i]) & 0xFF] ^ (c >>> 8); return (c ^ 0xFFFFFFFF) >>> 0; }
 
-  async function pipe(bytes, stream) {
-    const s = new Blob([bytes]).stream().pipeThrough(stream);
-    return new Uint8Array(await new Response(s).arrayBuffer());
+  const MAX_OUT = 800e6; // предел распакованного объёма архива: дальше вкладке не хватит памяти
+  async function pipe(bytes, stream, limit = Infinity) {
+    const rd = new Blob([bytes]).stream().pipeThrough(stream).getReader(), parts = []; let n = 0;
+    for (; ;) {
+      const { done, value } = await rd.read(); if (done) break;
+      if ((n += value.length) > limit) { rd.cancel().catch(() => { }); throw new Error('В распакованном виде архив слишком большой (больше 800 МБ)'); }
+      parts.push(value);
+    }
+    if (parts.length === 1) return new Uint8Array(parts[0]);
+    const out = new Uint8Array(n); let p = 0; for (const x of parts) { out.set(x, p); p += x.length; }
+    return out;
   }
   async function deflateRaw(bytes) {
     if (typeof CompressionStream === 'undefined') return null;
     try { return await pipe(bytes, new CompressionStream('deflate-raw')); } catch { return null; }
   }
-  async function inflateRaw(bytes) {
+  async function inflateRaw(bytes, limit) {
     if (typeof DecompressionStream === 'undefined') throw new Error('Браузер не умеет распаковывать ZIP (нужен Chrome, Edge или Firefox свежей версии)');
-    return pipe(bytes, new DecompressionStream('deflate-raw'));
+    return pipe(bytes, new DecompressionStream('deflate-raw'), limit);
   }
   function dosTime(d) {
     return {
@@ -39,7 +47,7 @@ const ZIP = (() => {
       const isDir = f.path.endsWith('/');
       const name = enc.encode(f.path);
       const data = isDir ? new Uint8Array(0) : (f.data || new Uint8Array(0));
-      const crc = crc32(data);
+      const crc = crc32(data), flag = name.length === f.path.length ? 0 : 0x0800; // UTF-8 помечаем только там, где он нужен: латинские имена читает любая программа
       let method = 0, body = data;
       if (compress && data.length > 64) {
         const z = await deflateRaw(data);
@@ -47,12 +55,12 @@ const ZIP = (() => {
       }
       const { time, date } = dosTime(f.date || new Date());
       const lh = new DataView(new ArrayBuffer(30));
-      lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, 0x0800, true); lh.setUint16(8, method, true);
+      lh.setUint32(0, 0x04034b50, true); lh.setUint16(4, 20, true); lh.setUint16(6, flag, true); lh.setUint16(8, method, true);
       lh.setUint16(10, time, true); lh.setUint16(12, date, true); lh.setUint32(14, crc, true);
       lh.setUint32(18, body.length, true); lh.setUint32(22, data.length, true); lh.setUint16(26, name.length, true); lh.setUint16(28, 0, true);
       parts.push(new Uint8Array(lh.buffer), name, body);
       const ch = new DataView(new ArrayBuffer(46));
-      ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true); ch.setUint16(8, 0x0800, true); ch.setUint16(10, method, true);
+      ch.setUint32(0, 0x02014b50, true); ch.setUint16(4, 20, true); ch.setUint16(6, 20, true); ch.setUint16(8, flag, true); ch.setUint16(10, method, true);
       ch.setUint16(12, time, true); ch.setUint16(14, date, true); ch.setUint32(16, crc, true);
       ch.setUint32(20, body.length, true); ch.setUint32(24, data.length, true); ch.setUint16(28, name.length, true);
       ch.setUint16(30, 0, true); ch.setUint16(32, 0, true); ch.setUint16(34, 0, true); ch.setUint16(36, 0, true);
@@ -83,7 +91,7 @@ const ZIP = (() => {
     const count = v.getUint16(eocd + 10, true);
     let p = v.getUint32(eocd + 16, true);
     if (p === 0xFFFFFFFF) throw new Error('Архивы ZIP64 (больше 4 ГБ) не поддерживаются');
-    const out = [];
+    const out = []; let left = MAX_OUT;
     for (let k = 0; k < count; k++) {
       if (v.getUint32(p, true) !== 0x02014b50) throw new Error('Повреждённый каталог ZIP-архива');
       const flags = v.getUint16(p + 8, true), method = v.getUint16(p + 10, true);
@@ -98,8 +106,9 @@ const ZIP = (() => {
       const raw = buf.subarray(start, start + csize);
       let data;
       if (method === 0) data = raw.slice();
-      else if (method === 8) data = await inflateRaw(raw);
+      else if (method === 8) data = await inflateRaw(raw, left);
       else throw new Error(`Метод сжатия ${method} не поддерживается (${name})`);
+      if ((left -= data.length) < 0) throw new Error('В распакованном виде архив слишком большой (больше 800 МБ)');
       out.push({ path: name, data, dir: false });
     }
     return out;
