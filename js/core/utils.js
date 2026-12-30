@@ -14,7 +14,7 @@ function el(tag, props, ...kids) {
     if (k === 'class') n.className = v;
     else if (k === 'html') n.innerHTML = v;
     else if (k === 'text') n.textContent = v;
-    else if (k === 'style' && typeof v === 'object') Object.assign(n.style, v);
+    else if (k === 'style' && typeof v === 'object') { for (const s in v) if (s.startsWith('--')) n.style.setProperty(s, v[s]); else n.style[s] = v[s]; } // переменные CSS — только через setProperty
     else if (k === 'dataset') Object.assign(n.dataset, v);
     else if (k.startsWith('on') && typeof v === 'function') n.addEventListener(k.slice(2), v);
     else if (v === true) n.setAttribute(k, '');

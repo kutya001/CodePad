@@ -142,6 +142,7 @@ async function openProject(handle, { restore = true, quiet = false } = {}) {
   state.project = { id: entry.id, name: handle.name, handle, root, kind: handle.isVirtual ? 'browser' : 'disk' };
   state.fileIndex = null; state.webPage = null;
   await loadChildren(root);
+  addinOnProjectChange();
   settings.sidebar = true; applyLayout();
   showSidebarTab('project');
   renderTree();
@@ -162,7 +163,7 @@ async function closeProject() {
   state.project = null; state.fileIndex = null; state.sqlNames = null; state.webPage = null;
   LS.set('lastProject', null);
   renderTree(); updateTitle(); renderWelcome();
-  aiOnProjectChange(); gitOnProjectChange(); dbOnProjectChange();
+  aiOnProjectChange(); gitOnProjectChange(); dbOnProjectChange(); addinOnProjectChange();
   return true;
 }
 async function autoReopenProject() {

@@ -15,7 +15,7 @@ paths:
 |---|---|---|---|
 | core | `js/core/` | `config` (версия, CDN), `utils` (DOM `$`/`el`, строки, `LS`/`SS`/`IDB`), `state` (`settings`, `state`, `editor`), `icons`, `ui` (окна, меню, тосты), `zip` | ни от кого не зависит (исключение — в `ALLOW` в `tools/check.js`) |
 | lang | `js/lang/` | `types`, `sql`, `json`, `vba`, `markdown`, `web` — разбор, форматирование, анализ **без DOM** | только core; тестируется в Node |
-| fs | `js/fs/` | `encoding`, `vfs` (проекты в браузере), `project`, `templates` | |
+| fs | `js/fs/` | `encoding`, `vfs` (проекты в браузере), `project`, `templates`, `ovba`, `office` (файлы Office) | |
 | editor | `js/editor/` | `tabs` (вкладки, сохранение, сессия), `providers` (Monaco) | |
 | db | `js/db/` | `schema`, `ui`, `explorer` (граф, ERD) | |
 | ai | `js/ai/` | `providers`, `assistant`, `memory`, `files`, `chats` | |

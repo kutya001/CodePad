@@ -196,6 +196,7 @@ function formatActive() {
   if (t.type === 'json') return runCmd('jsonFormat');
   if (t.type === 'vba') return runCmd('vbaIndent');
   if (t.type === 'md') return runCmd('mdTableFormat');
+  if (t.lang === 'xml') return runCmd('xmlFormat');
   editor.focus();
   const a = editor.getAction('editor.action.formatDocument');
   if (a && a.isSupported()) a.run(); else toast('Для этого типа файла форматирование недоступно', 'info');
@@ -584,6 +585,7 @@ const TOOLBARS = {
     { icon: 'code', label: 'Сниппеты', show: true, title: 'Вставить готовый шаблон', menuOnly: () => snippetMenu(VBA_SNIPPETS) },
     { sep: true },
     { cmd: 'vbaCopyVbe', icon: 'copy', label: 'Для VBE', show: true, title: 'Копировать выделение или весь модуль для вставки в редактор VBA — без «кракозябр» (Ctrl+Alt+C)' },
+    { cmd: 'vbaLinks', icon: 'network', label: 'Связи', show: true, title: 'Кто вызывает эту процедуру и что вызывает она: лента, формы, другие модули' },
     { cmd: 'vbaCheck', icon: 'shield', label: 'Проверить', title: 'Проверить парность блоков и Option Explicit' },
     { cmd: 'vbaOptionExplicit', text: 'Option Explicit', title: 'Добавить «Option Explicit» в начало модуля' },
     { sep: true },

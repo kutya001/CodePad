@@ -22,6 +22,8 @@
       "action": "./",
       "accept": {
         "text/plain": [".sql", ".txt", ".log", ".bas", ".cls", ".frm", ".vba", ".vbs", ".csv", ".ini", ".yml", ".yaml", ".xml"],
+        "application/vnd.ms-excel.addin.macroEnabled.12": [".xlam"],
+        "application/vnd.ms-excel.sheet.macroEnabled.12": [".xlsm"],
         "text/markdown": [".md", ".markdown"],
         "application/json": [".json", ".jsonc"],
         "text/html": [".html", ".htm"],

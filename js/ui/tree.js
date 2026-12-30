@@ -26,7 +26,8 @@ function renderTree() {
       el('button', { class: 'btn', type: 'button', html: icon('app-window') + '<span>Мои проекты в браузере</span>', onclick: () => runCmd('projects') })));
     return;
   }
-  const frag = document.createDocumentFragment();
+  const frag = document.createDocumentFragment(), bar = adnTreeBar();
+  if (bar) host.append(bar);
   const f = settings.treeFilter;
   let shown = 0;
   (function walk(node, depth) {
@@ -163,6 +164,7 @@ function treeContextMenu(node, x, y) {
     isRoot ? null : { label: 'Удалить…', icon: 'trash', danger: true, run: () => nodeDelete(node) },
   ] : [
     { label: 'Открыть', icon: 'file', run: () => onTreeClick(node) },
+    typeFor(node.name) === 'vba' ? { label: 'Связи модуля', icon: 'network', run: async () => { await adnLoad(); const m = adn.G.modules.find(x => x.path === node.path); await adnShow({ sel: m && m.id }); } } : null,
     typeFor(node.name) === 'html' ? { label: 'Открыть в браузере', icon: 'globe', run: async () => { const t = await openFileHandle(node.handle, { path: node.path, activate: false }); if (t) webOpenInBrowser(t); } } : null,
     { label: 'Сравнить с открытым файлом…', icon: 'diff', disabled: !state.active, run: async () => { const t = await openFileHandle(node.handle, { path: node.path, activate: false }); if (t) openCompareDialog(t); } },
     { label: 'Спросить ИИ об этом файле', icon: 'sparkles', run: async () => { const t = await openFileByPath(node.path); if (t) aiOpenPanel({ focus: true }); } },
