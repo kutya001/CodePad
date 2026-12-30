@@ -4,7 +4,7 @@
    обратно и обновить из файла. Формат — fs/office.js и fs/ovba.js,
    анализ — lang/vba-links.js.
    ============================================================ */
-const adn = { G: null, title: '', man: null, tab: 'links', sel: null, depth: LS.get('adnDepth', 2), q: '', open: new Set(), el: null, urls: [], forms: new Map(), images: new Map(), form: '', zoom: 1, busy: false, mobList: true };
+const adn = { G: null, title: '', man: null, tab: 'links', sel: null, depth: LS.get('adnDepth', 2), q: '', open: new Set(), el: null, urls: [], forms: new Map(), images: new Map(), form: '', zoom: 1, busy: false, again: false, mobList: true, rec: null, outside: false, told: new Set() };
 const ADN_UI = { ribbon: ['Лента', '--c-ai'], form: ['Формы', '--c-html'], sheet: ['Листы', '--c-md'], key: ['Клавиши', '--c-json'], event: ['События', '--c-css'] };
 const ADN_KIND = { bas: ['Модуль', '--c-vba', 'code'], cls: ['Класс', '--c-css', 'package'], frm: ['Форма', '--c-html', 'app-window'], doc: ['Книга/лист', '--c-md', 'grid'] };
 const ADN_CTL = { CommandButton: 'Кнопка', TextBox: 'Поле ввода', ComboBox: 'Поле со списком', ListBox: 'Список', CheckBox: 'Флажок', OptionButton: 'Переключатель', ToggleButton: 'Кнопка-переключатель', Label: 'Надпись', Frame: 'Рамка', MultiPage: 'Вкладки', TabStrip: 'Полоса вкладок', Image: 'Картинка', SpinButton: 'Счётчик', ScrollBar: 'Полоса прокрутки', Form: 'Страница' };
@@ -15,30 +15,30 @@ const adnTicker = name => ({ xlam: 'надстройку', ppam: 'надстро
 function addinOnProjectChange() {
   if (adn.el && !adn.el.hidden) adnClose();
   adkHide(false); adk.sel = null; adk.rib = ''; adk.open.clear();
-  adn.G = null; adn.src = null; adn.sel = null; adn.open.clear();
+  adn.rec = null; adn.outside = false; adn.G = null; adn.src = null; adn.sel = null; adn.open.clear();
   const p = state.project; if (!p) return;
   p.addin = !!(p.root.children || []).some(n => n.name === OFFICE_MANIFEST && n.kind === 'file');
-  if (p.addin && LS.get('adnDock', false)) setTimeout(() => { if (state.project === p && !adk.on && !adn.busy) adkShow(); }, 300); // панель была открыта в прошлый раз
+  if (p.addin && LS.get('adnDock', true)) setTimeout(() => { if (state.project === p && !adk.on && !adn.busy) adkShow(); }, 300); // панель закрывают кнопкой ×, выбор помним
 }
 const adnIs = () => !!(state.project && state.project.addin);
 function adnTreeBar() {
   if (!adnIs()) return null;
   const b = (cmd, ic, text, title) => el('button', { class: 'btn btn-sm', type: 'button', title, html: icon(ic) + `<span>${text}</span>`, onclick: () => runCmd(cmd) });
-  return el('div', { class: 'adn-bar' }, b('addinEdit', 'layout', 'Лента + код', 'Лента, свойства кнопок, модули и код в одном окне'), b('addinLinks', 'network', 'Связи', 'Лента, формы и макросы: что с чем связано'),    el('button', { class: 'icon-btn', type: 'button', title: 'Ещё: собрать, обновить из Excel, добавить ленту', html: icon('more'), onclick: e => { const r = e.currentTarget.getBoundingClientRect(); showMenu([mi('addinBuild', { icon: 'package' }), mi('addinRefresh', { icon: 'refresh' }), mi('addinRibbon', { icon: 'layout' }), mi('addinReport', { icon: 'file' })], { x: r.left, y: r.bottom + 4 }); } }));
+  return el('div', { class: 'adn-bar' }, b('addinEdit', 'layout', 'Редактор надстройки', 'Лента, свойства кнопок, модули и код в одном окне'),    el('button', { class: 'icon-btn', type: 'button', title: 'Ещё: собрать, обновить из Excel, добавить ленту', html: icon('more'), onclick: e => { const r = e.currentTarget.getBoundingClientRect(); showMenu([mi('addinLinks', { icon: 'network' }), mi('addinBuild', { icon: 'package' }), mi('addinRefresh', { icon: 'refresh' }), mi('addinRibbon', { icon: 'layout' }), mi('addinReport', { icon: 'file' })], { x: r.left, y: r.bottom + 4 }); } }));
 }
 const adnKey = () => 'addin:' + state.project.id;
 
 /* ---------- Открыть и разложить ---------- */
-async function addinOpenDialog() {
+async function addinOpenDialog(ask = false) {
   if (window.showOpenFilePicker) {
     try {
       const [h] = await window.showOpenFilePicker({ id: 'codepad-addin', types: [{ description: 'Файлы Office с макросами', accept: { 'application/vnd.ms-excel.addin.macroEnabled.12': ['.xlam', '.xlsm', '.xlsb', '.xltm', '.xlsx', '.docm', '.dotm', '.pptm', '.ppam'] } }] });
-      await addinOpenFile(await h.getFile(), h);
+      await addinOpenFile(await h.getFile(), h, ask);
     } catch (e) { if (e.name !== 'AbortError') toast('Не удалось открыть файл: ' + e.message, 'error'); }
     return;
   }
   const [f] = await pickFiles({ multiple: false, accept: [...OFFICE_EXT].map(x => '.' + x).join(',') });
-  if (f) await addinOpenFile(f, null);
+  if (f) await addinOpenFile(f, null, ask);
 }
 /** Уже разложенный ранее этот же файл → запись недавнего проекта */
 async function adnKnown(file, handle) {
@@ -47,11 +47,12 @@ async function adnKnown(file, handle) {
     const r = v && recent.find(x => 'addin:' + x.id === k); if (!r) continue;
     let same = false;
     if (handle && v.handle) { try { same = await v.handle.isSameEntry(handle); } catch { /* другой файл */ } } else same = v.name === file.name;
-    if (same) return r;
+    if (same) return Object.assign({ rec: v, exact: !!(handle && v.handle) }, r);
   }
   return null;
 }
-async function addinOpenFile(file, handle = null) {
+/** Открыть надстройку как документ: без вопросов, если их нет; ask — спросить имя и место */
+async function addinOpenFile(file, handle = null, ask = false) {
   if (adn.busy) return;
   adn.busy = true;
   try {
@@ -59,15 +60,17 @@ async function addinOpenFile(file, handle = null) {
     const known = await adnKnown(file, handle);
     if (known) {
       const cur = state.project && state.project.id === known.id;
-      const r = await choiceDialog('Этот файл уже разложен', `«${file.name}» уже есть в проекте «${known.name}»${cur ? ' — он открыт' : ''}. Продолжить работу в нём?`,
-        [{ label: 'Отмена', value: null }, { spacer: true }, { label: 'Разложить заново', value: 'new' }, { label: cur ? 'Остаться в проекте' : 'Открыть проект', value: 'open', primary: true }]);
+      const r = known.exact && !ask ? 'open' : await choiceDialog('Этот файл уже открывали', `«${file.name}» уже есть в проекте «${known.name}»${cur ? ' — он открыт' : ''}. Продолжить в нём или открыть как новый?`,
+        [{ label: 'Отмена', value: null }, { spacer: true }, { label: 'Как новый', value: 'new' }, { label: 'Продолжить', value: 'open', primary: true }]);
       if (!r) return;
       if (r === 'open') { if (!cur) await openRecentProject(known); if (adnIs()) await adkShow(); return; }
     }
-    setStatusFlash('Раскладываю ' + file.name + '…', 'info');
+    setStatusFlash('Открываю ' + file.name + '…', 'info');
     const bytes = new Uint8Array(await file.arrayBuffer());
     const { files, info } = await officeSplit(bytes, file.name);
-    const res = await adnSplitDialog(file, info);
+    // вопросы — только когда есть о чём спросить
+    const plain = !ask && !info.vbaError && (info.hasVba || info.ribbons);
+    const res = plain ? { name: projectNameFree(stemOf(file.name), await VFS.list()), where: 'browser' } : await adnSplitDialog(file, info, ask);
     if (!res) return;
     let h;
     const map = {}; for (const f of files) map[f.path] = f.data;
@@ -87,7 +90,9 @@ async function addinOpenFile(file, handle = null) {
     if (!state.project || !(await state.project.handle.isSameEntry(h))) return; // прежний проект не закрыли
     await IDB.set(adnKey(), { name: file.name, handle, lm: file.lastModified });
     if (info.hasVba) { await expandPath('Макросы', true); renderTree(); }
-    toast(`Разложено: ${adnInfoText(info)}`, 'ok', 3500);
+    toast(handle ? `Открыто: ${file.name}. ${document.body.classList.contains('phone') ? 'Кнопка «Сохранить»' : kbd('Ctrl+S')} сохраняет правки прямо в этот файл` : `Открыто: ${file.name}. Готовый файл — кнопка «Скачать» справа вверху`, 'ok', 4500);
+    if (info.locked) toast('Проект VBA защищён паролем — защита останется и в сохранённом файле', 'info', 5000);
+    if (info.signed) toast('Макросы подписаны: после правки кода подпись придётся поставить заново', 'warn', 6000);
     await adkShow();
   } catch (e) { toast(`Не удалось разложить «${file.name}»: ${e.message}`, 'error', 9000); }
   finally { adn.busy = false; }
@@ -101,10 +106,10 @@ function adnInfoText(i) {
   l.push(i.ribbons ? 'лента' : 'без своей ленты', `${i.parts} ${plural(i.parts, 'часть', 'части', 'частей')} файла`);
   return l.join(', ');
 }
-async function adnSplitDialog(file, info) {
+async function adnSplitDialog(file, info, disk) {
   const name = el('input', { class: 'cp-input', type: 'text', spellcheck: 'false', autocomplete: 'off' }), err = el('div', { class: 'field-err' });
   name.value = projectNameFree(stemOf(file.name), await VFS.list());
-  let where = hasFS ? LS.get('adnWhere', 'browser') : 'browser';
+  let where = hasFS && disk ? 'disk' : 'browser';
   const row = el('div', { class: 'loc-row' });
   for (const [id, t, d, off] of [['browser', 'В браузере', 'Без лишних файлов на диске. Готовую надстройку можно скачать или записать на место.'], ['disk', 'В папке на компьютере', hasFS ? 'Удобно для Git: каждый модуль — отдельный файл.' : 'Нужен Chrome или Edge', !hasFS]]) {
     const l = el('label', { class: 'loc' + (where === id ? ' on' : ''), style: off ? { opacity: .5, pointerEvents: 'none' } : null }, el('input', { type: 'radio', name: 'adnloc', value: id, checked: where === id || null, disabled: off || null }), el('div', null, el('b', { text: t }), el('span', { text: d })));
@@ -120,7 +125,7 @@ async function adnSplitDialog(file, info) {
     title: 'Разложить ' + adnTicker(file.name), width: 560, autofocus: false,
     body: el('div', null, el('div', { class: 'adn-sum' }, el('b', { text: file.name }), el('span', { text: adnInfoText(info) })), notes.children.length ? notes : null,
       el('label', { class: 'field-label', text: 'Название проекта' }), name, err, el('label', { class: 'field-label', text: 'Где хранить' }), row),
-    buttons: [{ label: 'Отмена', value: null }, { label: 'Разложить', primary: true, onClick: () => { const v = name.value.trim(), m = validateName(v); if (m) { err.textContent = m; name.focus(); return false; } LS.set('adnWhere', where); return { name: v, where }; } }],
+    buttons: [{ label: 'Отмена', value: null }, { label: 'Разложить', primary: true, onClick: () => { const v = name.value.trim(), m = validateName(v); if (m) { err.textContent = m; name.focus(); return false; } return { name: v, where }; } }],
   });
 }
 function adnReadme(name, i) {
@@ -227,7 +232,7 @@ function adnRender() {
   head.append(el('button', { class: 'icon-btn adn-tolist', type: 'button', title: 'Список элементов', html: icon('list'), onclick: () => { adn.mobList = !adn.mobList; adn.el.classList.toggle('list', adn.mobList); } }),
     el('span', { class: 'adn-title', title: adn.title }, el('b', { text: adn.title })), seg, el('div', { class: 'flex1' }),
     state.project ? el('button', { class: 'btn btn-sm', type: 'button', title: 'Лента, свойства, модули и код в одном окне', html: icon('layout') + '<span>Лента + код</span>', onclick: adnToDock }) : null,
-    adnIs() ? el('button', { class: 'btn btn-sm btn-primary adn-build', type: 'button', title: 'Собрать файл из проекта', html: icon('package') + '<span>Собрать</span>', onclick: () => runCmd('addinBuild') }) : null,
+    adnIs() ? el('button', { class: 'btn btn-sm btn-primary adn-build', type: 'button', title: 'Записать правки в файл Excel', html: icon('save') + '<span>Сохранить</span>', onclick: () => runCmd('addinSave') }) : null,
     el('button', { class: 'icon-btn', type: 'button', title: 'Ещё', html: icon('more'), onclick: e => { const r = e.currentTarget.getBoundingClientRect(); showMenu([{ label: 'Перечитать проект', icon: 'refresh', run: async () => { await adnLoad(); adnRender(); } }, mi('addinReport', { icon: 'file' }), adnIs() ? mi('addinRefresh', { icon: 'hard-drive' }) : null, adnIs() ? mi('addinRibbon', { icon: 'layout' }) : null], { x: r.left, y: r.bottom + 4 }); } }),
     el('button', { class: 'icon-btn', type: 'button', title: 'Закрыть (Esc)', html: icon('x'), onclick: adnClose }));
   adnRenderList(); adnRenderMain();
@@ -478,17 +483,23 @@ function adnViewCheck(main) {
 }
 /** Заготовки недостающих макросов — в модуль, где уже есть обработчики ленты */
 async function adnStubs(list) {
+  const seen = new Set();
+  const code = list.filter(p => { const k = p.stub.name.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; }).map(p => ribbonStub(p.stub.name, p.stub.args, p.stub.label)).join('\r\n');
+  try {
+    const path = await adnHome();
+    adnClose();
+    if (!(await adnAppend(path, code, 1))) return;
+    toast(seen.size > 1 ? `Создано макросов: ${seen.size} — в «${baseName(path)}». Осталось дописать код` : 'Макрос создан — допишите код', 'ok', 3000);
+  } catch (e) { toast('Не удалось создать макрос: ' + e.message, 'error', 6000); }
+}
+/** Модуль для новых обработчиков ленты: где их больше всего, иначе первый, иначе новый */
+async function adnHome() {
   const G = adn.G, cnt = new Map();
   for (const e of G.edges) if (e.kind === 'ribbon') { const n = G.nodes.get(e.to); if (n && n.modKind === 'bas') cnt.set(n.path, (cnt.get(n.path) || 0) + 1); }
   const best = [...cnt].sort((a, b) => b[1] - a[1])[0], first = G.modules.find(m => m.kind === 'bas');
-  const path = best ? best[0] : first ? first.path : `${OFFICE_DIRS.bas}/RibbonMacros.bas`, seen = new Set();
-  const code = list.filter(p => { const k = p.stub.name.toLowerCase(); if (seen.has(k)) return false; seen.add(k); return true; }).map(p => ribbonStub(p.stub.name, p.stub.args, p.stub.label)).join('\r\n');
-  try {
-    if (!(await projectFileExists(path))) { await writeFileAt(state.project.handle, path, encodeText('Attribute VB_Name = "RibbonMacros"\r\nOption Explicit\r\n', 'windows-1251').bytes); await treeAfterWrite(path); }
-    adnClose();
-    if (!(await adnAppend(path, code))) return;
-    toast(`Добавлено заготовок: ${seen.size} — в «${baseName(path)}». Допишите код и сохраните`, 'ok', 4500);
-  } catch (e) { toast('Не удалось создать макрос: ' + e.message, 'error', 6000); }
+  const path = best ? best[0] : first ? first.path : `${OFFICE_DIRS.bas}/RibbonMacros.bas`;
+  if (!(await projectFileExists(path))) { await writeFileAt(state.project.handle, path, encodeText('Attribute VB_Name = "RibbonMacros"\r\nOption Explicit\r\n', 'windows-1251').bytes); await treeAfterWrite(path); }
+  return path;
 }
 
 /** Дописать код в конец модуля и поставить туда курсор (down — на строку ниже заголовка) */
@@ -502,12 +513,13 @@ async function adnAppend(path, code, down = 0) {
 }
 
 /* ---------- Сборка ---------- */
-async function adnFiles() { const m = new Map(); for (const e of await collectZipEntries(state.project.handle)) if (e.data) m.set(e.path, e.data); return m; }
+async function adnFiles(all = true) { const m = new Map(); for (const e of await collectZipEntries(state.project.handle, all ? null : p => p === OFFICE_BACKUP)) if (e.data) m.set(e.path, e.data); return m; }
 async function adnSaveTabs() {
   for (const t of state.tabs.filter(t => t.projectId === state.project.id && isDirty(t))) if (!(await saveTab(t, { quiet: false }))) return false;
   return true;
 }
-async function addinBuild() {
+/** quick — без окна итогов: вернуть собранное */
+async function addinBuild(quick = false) {
   if (!adnIs()) { toast('Сначала откройте надстройку: Проект → Надстройка Excel → Открыть и разложить', 'info', 4500); return; }
   if (adn.busy) return;
   adn.busy = true;
@@ -515,7 +527,7 @@ async function addinBuild() {
   try {
     if (!(await adnSaveTabs())) return;
     setStatusFlash('Собираю файл…', 'info');
-    const files = await adnFiles();
+    const files = await adnFiles(false);
     r = await officeBuild(files); r.files = files;
     try { await adnLoad(); } catch (e) { adn.G = null; r.warnings.push('Связи проверить не удалось: ' + e.message); } // файл уже собран — анализ его не отменяет
     rec = (await IDB.get(adnKey())) || {};
@@ -524,6 +536,7 @@ async function addinBuild() {
     else if (!e.path) toast('Собрать не получилось: ' + e.message, 'error', 9000);
     return;
   } finally { adn.busy = false; }
+  if (quick) return { r, rec };
   await adnBuildDialog(r, rec);
 }
 async function adnBuildDialog(r, rec) {
@@ -547,30 +560,42 @@ async function adnBuildDialog(r, rec) {
     try { const h = await window.showSaveFilePicker({ suggestedName: r.name, id: 'codepad-addin' }); await writeHandle(h, r.bytes); await adnDelivered(r, rec); toast(`Сохранено: ${h.name}`, 'ok', 2500); return true; }
     catch (e) { if (e.name !== 'AbortError') adnWriteFail(e); return false; }
   } });
-  if (rec.handle) buttons.push({ label: 'Записать в исходный файл', icon: 'save', primary: true, onClick: async () => (await adnWriteBack(r, rec)) ? true : false });
+  if (rec.handle) buttons.push({ label: 'Записать в исходный файл', icon: 'save', primary: true, onClick: async () => { const a = await adnWriteBack(r, rec); if (a === 'merge') setTimeout(adnMerge, 200); return !!a; } });
   await openModal({ title: 'Сборка', width: 600, body, buttons });
 }
 function adnWriteFail(e) {
-  toast(/NoModificationAllowed|InvalidState|NotReadable/.test(e.name) ? 'Файл занят — скорее всего, открыт в Excel. Закройте Excel (или отключите надстройку) и повторите' : 'Не удалось записать: ' + e.message, 'error', 8000);
+  toast(/NoModificationAllowed|InvalidState|NotReadable/.test(e.name) ? 'Файл занят — скорее всего, открыт в Excel. Правки целы в CodePad: закройте файл в Excel (или отключите надстройку) и сохраните ещё раз' : 'Не удалось записать: ' + e.message, 'error', 8000);
 }
 async function adnWriteBack(r, rec) {
-  let old;
+  let old, skip = false;
   try {
     if (!(await ensurePermission(rec.handle, 'readwrite'))) { toast('Нет разрешения на запись в файл', 'warn'); return false; }
     const f = await rec.handle.getFile();
-    if (rec.lm && f.lastModified !== rec.lm && !(await confirmDialog('Файл изменился', `«${rec.name}» изменился после того, как его разложили (наверное, сохранён в Excel). Если записать, те правки пропадут. Их можно забрать командой «Обновить из файла Excel».`, { okLabel: 'Всё равно записать', danger: true }))) return false;
     old = new Uint8Array(await f.arrayBuffer());
+    const c = r.changed, src = await adnRaw(OFFICE_SRC + r.name);
+    if (!(c.modules.length || c.added.length || c.removed.length || c.parts.length) && src && bytesEqual(src, old)) { // писать нечего — файл не трогаем
+      rec.lm = f.lastModified; rec.dirty = false; rec.at = rec.at || Date.now(); await IDB.set(adnKey(), rec); adn.rec = rec; adn.outside = false; setStatusFlash('Всё уже сохранено', 'ok'); return true;
+    }
+    if (rec.lm && f.lastModified !== rec.lm) {
+      const a = await choiceDialog('Файл изменён в Excel', `«${rec.name}» сохраняли в Excel после того, как открыли здесь. Забрать те правки и сохранить всё вместе?`, [{ label: 'Отмена', value: null }, { spacer: true }, { label: 'Записать поверх', value: 'over', danger: true }, { label: 'Забрать и сохранить', value: 'merge', primary: true }]);
+      if (!a) return false;
+      if (a === 'merge') return 'merge';
+    }
   } catch (e) { adnWriteFail(e); return false; }
   // сначала резерв, потом запись: без копии исходный файл не трогаем
-  try { await adnBackup(r.name, old, rec); }
+  // прежний файл записали мы сами минуты назад — второй раз не копируем, иначе старые версии быстро вытеснятся
+  try { const src = await adnRaw(OFFICE_SRC + r.name), last = (await adnBackups(r.name)).pop(); skip = !!(src && last && bytesEqual(src, old) && adnAge(last) < 6e5); if (!skip) await adnBackup(r.name, old, rec); }
   catch (e) { toast('Файл не записан: не удалось сохранить резервную копию в проект — ' + e.message, 'error', 9000); return false; }
   try { await writeHandle(rec.handle, r.bytes); } catch (e) { adnWriteFail(e); return false; }
   try { rec.lm = (await rec.handle.getFile()).lastModified; } catch { rec.lm = 0; }
   rec.keep = '';
-  if (await adnDelivered(r, rec, true)) toast(`Записано в «${rec.name}». Прежняя версия — в папке ${OFFICE_BACKUP}`, 'ok', 5000);
+  await adnDelivered(r, rec, true, skip);
+  setStatusFlash(`Сохранено в «${rec.name}»`, 'ok');
   return true;
 }
 const adnStamp = () => { const d = new Date(), z = n => String(n).padStart(2, '0'); return `${d.getFullYear()}-${z(d.getMonth() + 1)}-${z(d.getDate())} ${z(d.getHours())}-${z(d.getMinutes())}-${z(d.getSeconds())}`; };
+/** Сколько миллисекунд назад сделана копия «Имя 2026-01-31 12-30-05.xlam» */
+const adnAge = n => { const m = /(\d{4})-(\d\d)-(\d\d) (\d\d)-(\d\d)-(\d\d)(?: \d+)?\.\w+$/.exec(n); return m ? Date.now() - new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]) : Infinity; };
 /** Резервные копии надстройки в проекте: имена от старых к новым */
 async function adnBackups(name) {
   const out = [], head = stemOf(name) + ' ', tail = '.' + extOf(name);
@@ -589,28 +614,75 @@ async function adnBackup(name, bytes, rec) {
   return n;
 }
 /** Файл выдан: он — новая точка отсчёта, а служебные части проекта — такие же, как в нём. own — записан поверх исходного */
-async function adnDelivered(r, rec, own = false) {
+async function adnDelivered(r, rec, own = false, skip = false) {
   const c = r.changed;
   try {
     if (c.modules.length || c.added.length || c.removed.length || c.parts.length) {
       const root = state.project.handle, p = OFFICE_SRC + r.name, was = await adnRaw(p);
-      if (was) { const n = await adnBackup(r.name, was, rec); if (!own && !rec.keep) rec.keep = n; } // исходный файл пользователя остался прежним
-      const built = new Map((await officeSplit(r.bytes, r.name)).files.map(f => [f.path, f.data])), skip = q => officeIsCode(q) || q.startsWith(OFFICE_SRC);
-      const put = [...built].filter(([q, d]) => !skip(q) && !(r.files.has(q) && bytesEqual(r.files.get(q), d)));
+      if (was && !skip) { const n = await adnBackup(r.name, was, rec); if (!own && !rec.keep) rec.keep = n; } // исходный файл пользователя остался прежним
+      const built = new Map((await officeSplit(r.bytes, r.name)).files.map(f => [f.path, f.data])), code = q => officeIsCode(q) || q.startsWith(OFFICE_SRC);
+      const put = [...built].filter(([q, d]) => !code(q) && !(r.files.has(q) && bytesEqual(r.files.get(q), d)));
       const del = [...r.files.keys()].filter(q => officeFromProject(q) && !built.has(q) && !OFFICE_JUNK.test(q));
       await adnCloseTabs([...put.map(x => x[0]), ...del]);
       for (const q of del) await adnRemove(q);
       for (const [q, d] of put) await writeFileAt(root, q, d);
       await writeFileAt(root, p, r.bytes); // последним: пока его нет, прежняя точка отсчёта верна
     }
-    await IDB.set(adnKey(), rec);
-    state.fileIndex = null; await refreshTree();
+    rec.dirty = false; rec.at = Date.now(); await IDB.set(adnKey(), rec); adn.rec = rec; adn.outside = false;
+    state.fileIndex = null; await refreshTree(); adkStatus();
     return true;
   } catch (e) { toast('Файл готов, но обновить проект не удалось: ' + e.message, 'warn', 8000); return false; }
 }
 async function adnCloseTabs(paths) { const l = new Set(paths); for (const t of state.tabs.slice()) if (t.projectId === state.project.id && l.has(t.path)) await closeTab(t, { force: true }); }
 async function adnRemove(path) { try { await (await resolveDirHandle(dirOf(path))).removeEntry(baseName(path)); } catch (e) { if (e.name !== 'NotFoundError') throw e; } }
 async function adnRaw(path) { try { return new Uint8Array(await (await (await resolveFileHandle(path)).getFile()).arrayBuffer()); } catch { return null; } }
+
+/* ---------- Сохранить как документ ---------- */
+/** Ctrl+S в проекте надстройки пишет сразу в файл Excel */
+const adnSaves = t => !!(adnIs() && t && t.projectId === state.project.id);
+async function addinSave() {
+  if (!adnIs()) { toast('Сначала откройте надстройку: Проект → Надстройка Excel → Открыть', 'info', 4500); return false; }
+  if (adn.busy) { adn.again = true; return false; } // сохранят ещё раз, когда закончится это сохранение
+  const rec = (await IDB.get(adnKey())) || {}; let ok = false;
+  // места на диске ещё нет: Ctrl+S хранит правки в проекте, файл выдаёт кнопка «Скачать»
+  if (!rec.handle) { if (await adnSaveTabs()) { setStatusFlash('Сохранено в CodePad. Файл для Excel — кнопка «Скачать»', 'ok'); adkStatus(); ok = true; } return ok; }
+  // разрешение просим первым: браузер даёт его только сразу после нажатия
+  if (!(await ensurePermission(rec.handle, 'readwrite'))) { await adnSaveTabs(); toast('Без разрешения браузера в файл не записать. Правки сохранены в CodePad', 'warn', 5000); return false; }
+  const b = await addinBuild(true); if (!b) return false;
+  adn.busy = true;
+  try { adnWarn(b.r); ok = await adnWriteBack(b.r, b.rec); } finally { adn.busy = false; }
+  if (ok === 'merge') return adnMerge();
+  adkStatus();
+  if (adn.again) { adn.again = false; if (ok) return addinSave(); }
+  return ok;
+}
+/** Забрать правки из Excel, потом записать всё вместе */
+async function adnMerge() { return !!(await addinRefresh()) && addinSave(); }
+/** Выдать готовый файл: сохранить на диск, где это умеет браузер, иначе скачать */
+async function addinDownload() {
+  const name = adn.man ? adn.man.file : '';
+  let h = null;
+  if (window.showSaveFilePicker) { try { h = await window.showSaveFilePicker({ suggestedName: name || 'Надстройка.xlam', id: 'codepad-addin' }); } catch (e) { if (e.name === 'AbortError') return; h = null; } }
+  const b = await addinBuild(true); if (!b) return;
+  adnWarn(b.r);
+  if (!h) { downloadBlob(b.r.name, new Blob([b.r.bytes], { type: 'application/octet-stream' })); await adnDelivered(b.r, b.rec); toast(`«${b.r.name}» скачан`, 'ok', 2500); return; }
+  try { await writeHandle(h, b.r.bytes); } catch (e) { adnWriteFail(e); return; }
+  Object.assign(b.rec, { handle: h, name: h.name, keep: '', lm: (await h.getFile()).lastModified }); // дальше Ctrl+S пишет сюда
+  await adnDelivered(b.r, b.rec, true); toast(`Сохранено: ${h.name}. Теперь ${kbd('Ctrl+S')} пишет прямо в этот файл`, 'ok', 4000);
+}
+/** Предупреждения сборки — один раз на проект */
+function adnWarn(r) { for (const w of r.warnings) { const k = state.project.id + w; if (!adn.told.has(k)) { adn.told.add(k); toast(w, 'warn', 7000); } } }
+/** Правка в проекте: файл Excel от него отстал */
+function adnTouch() { if (!adnIs() || !adn.rec || adn.rec.dirty) return; const key = adnKey(); adn.rec.dirty = true; IDB.get(key).then(r => { if (r) { r.dirty = true; IDB.set(key, r); } }); adkStatus(); }
+/** Не сохранили ли файл в Excel, пока он открыт здесь */
+async function adnWatch() {
+  if (!adnIs()) return;
+  const id = state.project.id, rec = (await IDB.get(adnKey())) || {}; let out = false;
+  if (adn.busy) { if (!adn.rec) { adn.rec = rec; adkStatus(); } return; } // идёт запись — время файла ещё не то
+  if (rec.handle && rec.lm && await ensurePermission(rec.handle, 'read', false)) { try { out = (await rec.handle.getFile()).lastModified !== rec.lm; } catch { /* файл перенесли */ } }
+  if (!state.project || state.project.id !== id) return;
+  adn.rec = rec; adn.outside = out; adkStatus();
+}
 
 /* ---------- Обновить из файла Excel ---------- */
 async function addinRefresh() {
@@ -632,7 +704,7 @@ async function addinRefresh() {
     const base = officePickBase(versions, theirs), d = officeMerge(base, mine, theirs);
     if (man.vba && !split.info.hasVba && !(await confirmDialog('В файле нет макросов', `В «${file.name}» нет проекта VBA, а здесь он есть. Обновить и убрать макросы из проекта? Копии останутся в папке ${OFFICE_BACKUP}`, { okLabel: 'Убрать макросы', danger: true }))) return;
     const shown = [...d.take, ...d.drop].filter(p => !officeIsService(p));
-    if (!d.take.length && !d.drop.length && !d.conflicts.length) { toast(`В «${file.name}» нет нового`, 'ok', 2500); return; }
+    if (!d.take.length && !d.drop.length && !d.conflicts.length) { if (own) { rec.lm = file.lastModified; await IDB.set(adnKey(), rec); } toast(`В «${file.name}» нет нового`, 'ok', 2500); await adnSeen(rec); return true; }
     const l = el('ul', { class: 'adn-notes' }); for (const p of shown.slice(0, 30)) l.append(el('li', { text: (d.drop.includes(p) ? 'удалить: ' : mine.has(p) ? 'обновить: ' : 'добавить: ') + p }));
     if (shown.length > 30) l.append(el('li', { text: `и ещё ${shown.length - 30}` }));
     for (const p of d.conflicts) l.append(el('li', { class: 'warn', text: 'менялось и в Excel, и здесь: ' + p }));
@@ -656,10 +728,14 @@ async function addinRefresh() {
     if (own || !rec.handle) rec.keep = ''; await IDB.set(adnKey(), rec);
     state.fileIndex = null; await refreshTree();
     toast(`Обновлено из «${file.name}»: ${take.length + drop.length} ${plural(take.length + drop.length, 'файл', 'файла', 'файлов')}`, 'ok', 3500);
+    await adnSeen(rec);
     if (adn.el && !adn.el.hidden) { await adnLoad(); adnRender(); }
+    return true;
   } catch (e) { toast('Не удалось обновить: ' + e.message, 'error', 8000); }
   finally { adn.busy = false; }
 }
+
+async function adnSeen(rec) { adn.rec = rec; adn.outside = false; adkStatus(); }
 
 /* ---------- Лента, отчёт, переходы ---------- */
 async function addinRibbon() {
@@ -710,9 +786,12 @@ async function adnGoDef() {
   if (state.project) await openFileByPath(n.path); else { const t = state.tabs.find(x => x.name === n.path); if (t) activateTab(t); }
   revealLine(n.line, true); return true;
 }
-cmd('addinOpen', 'Надстройка Excel: открыть и разложить…', () => addinOpenDialog());
+cmd('addinOpen', 'Надстройка Excel: открыть…', () => addinOpenDialog());
+cmd('addinUnpack', 'Надстройка Excel: разложить в папку…', () => addinOpenDialog(true));
+cmd('addinSave', 'Надстройка: сохранить в файл Excel', () => adn.rec && !adn.rec.handle ? addinDownload() : addinSave());
+cmd('addinDownload', 'Надстройка: сохранить как…', () => addinDownload());
 cmd('addinLinks', 'Надстройка: связи ленты, форм и макросов', () => adnShow());
-cmd('addinBuild', 'Надстройка: собрать файл…', () => addinBuild());
+cmd('addinBuild', 'Надстройка: собрать с отчётом…', () => addinBuild());
 cmd('addinRefresh', 'Надстройка: обновить из файла Excel…', () => addinRefresh());
 cmd('addinRibbon', 'Надстройка: лента (создать или открыть)', () => addinRibbon());
 cmd('addinReport', 'Надстройка: описание связей в Markdown', () => addinReport());

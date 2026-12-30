@@ -42,6 +42,7 @@ function ribbonStub(name, args, what = '') {
 }
 
 const VL_ID = /[A-Za-z_\u0400-\u04FF][\w\u0400-\u04FF]*/g;
+const vlCount = (code, k) => { let n = 0; for (const [w] of code.matchAll(/[A-Za-z_\u0400-\u04FF][\w\u0400-\u04FF]*/g)) if (w.toLowerCase() === k) n++; return n; };
 const VL_EVENTS = /^(Click|DblClick|Change|AfterUpdate|BeforeUpdate|Enter|Exit|Initialize|Terminate|Activate|Deactivate|QueryClose|Resize|KeyDown|KeyPress|KeyUp|MouseDown|MouseMove|MouseUp|SpinUp|SpinDown|Scroll|DropButtonClick|BeforeDragOver|BeforeDropOrPaste|Error|AddControl|RemoveControl|Layout|Zoom)$/i;
 const VL_AUTO = /^(Auto_?(Open|Close|Activate|Deactivate|Exec|Exit|New))$/i;
 
@@ -75,10 +76,12 @@ function vlMacroName(s) {
 }
 
 function vbaLinks({ modules = [], ribbons = [], parts = [], book = '' }) {
-  const nodes = new Map(), edges = [], problems = [], eset = new Set();
+  const nodes = new Map(), edges = [], problems = [], eset = new Set(), refs = [], rset = new Set();
   const lc = s => s.toLowerCase();
   const add = n => { if (!nodes.has(n.id)) nodes.set(n.id, n); return nodes.get(n.id); };
   const link = (from, to, kind, extra = {}) => { if (!from || !to || from === to) return; const k = from + '>' + to + '>' + kind; if (eset.has(k)) return; eset.add(k); edges.push(Object.assign({ from, to, kind }, extra)); };
+  /** Где стоит имя: n-е вхождение слова в логической строке — по этим местам переименовываем */
+  const ref = (to, path, L, at, word) => { const k = lc(word), n = vlCount(L.code.slice(0, at), k), key = `${path}:${L.start}:${k}:${n}`; if (!rset.has(key)) { rset.add(key); refs.push({ to, path, start: L.start, end: L.end, word: k, n }); } };
   const prob = (level, message, o = {}) => problems.push(Object.assign({ level, message }, o));
 
   /* --- модули и процедуры --- */
@@ -127,7 +130,7 @@ function vbaLinks({ modules = [], ribbons = [], parts = [], book = '' }) {
   const macro = s => {
     const m = vlMacroName(s); if (!m) return null;
     if (m.book && book && lc(m.book) !== lc(book)) return { name: m.name, hit: null, ext: true }; // макрос другой книги
-    if (m.mod) { const M = byMod.get(lc(m.mod)); return { name: m.name, hit: M ? M.procs.get(lc(m.name)) || null : null, ext: m.ext && !M }; }
+    if (m.mod) { const M = byMod.get(lc(m.mod)); return { name: m.name, mod: lc(m.mod), hit: M ? M.procs.get(lc(m.name)) || null : null, ext: m.ext && !M }; }
     const l = std(m.name); return { name: m.name, hit: l[0] || (byProc.get(lc(m.name)) || [])[0] || null, many: l.length > 1 ? l : null, ext: m.ext };
   };
 
@@ -187,7 +190,7 @@ function vbaLinks({ modules = [], ribbons = [], parts = [], book = '' }) {
       const varOf = k => scope.get(k) || M.vars.get(k) || globals.get(k);
       const target = k => k === 'me' ? M : (varOf(k) ? typeMod(varOf(k)) : byMod.get(k)) || null;
       if (n) for (const st of vbaSplitStatements(L.code)) for (const d of vlDecls(st.replace(/^\s*(?:If\b.*?\bThen|Else)\s+/i, ''))) scope.set(lc(d.name), d);
-      for (const [, t] of L.code.matchAll(/\b(?:As\s+New|As|New|Is)\s+(?:[\w\u0400-\u04FF]+\.)?([A-Za-z_\u0400-\u04FF][\w\u0400-\u04FF]*)/gi)) { const T = byMod.get(lc(t)); if (T && (T.kind === 'cls' || T.kind === 'frm') && T !== M) link(from, T.id, 'uses', where); }
+      for (const tm of L.code.matchAll(/\b(?:As\s+New|As|New|Is)\s+(?:[\w\u0400-\u04FF]+\.)?([A-Za-z_\u0400-\u04FF][\w\u0400-\u04FF]*)/gi)) { const t = tm[1], T = byMod.get(lc(t)); if (T && (T.kind === 'cls' || T.kind === 'frm')) { ref(T.id, M.path, L, tm.index + tm[0].length - t.length, t); if (T !== M) link(from, T.id, 'uses', where); } }
       const isHead = n && L.start === sp[0]; let code = L.code;
       if (isHead) { // «Sub Кн(…): Сделать: End Sub» — тело идёт после заголовка
         let i = 0, d = 0; for (; i < code.length; i++) { if (code[i] === '(') d++; else if (code[i] === ')') d--; else if (code[i] === ':' && !d) break; }
@@ -211,7 +214,7 @@ function vbaLinks({ modules = [], ribbons = [], parts = [], book = '' }) {
           const own = !chain && /(^|[\s(,=&+\-*/<>])\.\s*$/.test(code.slice(0, i));
           const T = chain ? chain.mod : own ? withs[withs.length - 1] || null : null;
           const hit = T && T.procs.get(k);
-          if (hit) { if (hit !== n || T !== M) link(from, hit.id, 'call', where); }
+          if (hit) { ref(hit.id, M.path, L, i, id); if (hit !== n || T !== M) link(from, hit.id, 'call', where); }
           else if (T && T.form && ctlOf.has(`c:${lc(T.name)}.${k}`)) { ctlOf.get(`c:${lc(T.name)}.${k}`).used = true; if (T !== M) link(from, T.id, 'uses', where); }
           else if (T && T !== M && /^(show|hide|load)$/.test(k)) link(from, T.id, k === 'show' ? 'show' : 'uses', where);
           else memberUse.add(k);
@@ -222,16 +225,17 @@ function vbaLinks({ modules = [], ribbons = [], parts = [], book = '' }) {
         if (v) { item.mod = typeMod(v) || null; continue; }
         if (M.form && ctlOf.has(`c:${lc(M.name)}.${k}`)) { ctlOf.get(`c:${lc(M.name)}.${k}`).used = true; continue; }
         const own = M.procs.get(k);
-        if (own) { if (own !== n) link(from, own.id, 'call', where); continue; }
+        if (own) { ref(own.id, M.path, L, i, id); if (own !== n) link(from, own.id, 'call', where); continue; }
         const T = byMod.get(k);
-        if (T && T !== M && /^\s*\./.test(code.slice(end))) { item.mod = T; if (T.kind !== 'bas') link(from, T.id, 'uses', where); continue; }
+        if (T === M && /^\s*\./.test(code.slice(end))) { item.mod = M; ref(M.id, M.path, L, i, id); continue; }
+        if (T && T !== M && /^\s*\./.test(code.slice(end))) { item.mod = T; ref(T.id, M.path, L, i, id); if (T.kind !== 'bas') link(from, T.id, 'uses', where); continue; }
         const pub = std(id);
         if (pub.length) {
-          link(from, pub[0].id, 'call', where);
+          link(from, pub[0].id, 'call', where); ref(pub[0].id, M.path, L, i, id);
           if (pub.length > 1) prob('warning', `«${id}» есть в нескольких модулях (${pub.map(x => x.module).join(', ')}) — VBA не поймёт, что вызвать. Уточните: ${pub[0].module}.${id}`, where);
           continue;
         }
-        if (T && T !== M && (T.kind === 'frm' || T.kind === 'cls' || T.kind === 'doc')) { item.mod = T; link(from, T.id, 'uses', where); }
+        if (T && T !== M && (T.kind === 'frm' || T.kind === 'cls' || T.kind === 'doc')) { item.mod = T; ref(T.id, M.path, L, i, id); link(from, T.id, 'uses', where); }
       }
       // имена макросов в строках: Application.Run, OnAction, OnTime, OnKey…
       if (code.includes('"')) {
@@ -240,6 +244,7 @@ function vbaLinks({ modules = [], ribbons = [], parts = [], book = '' }) {
         for (const s of vlStrings(A.phys, L)) {
           const r = macro(s.replace(/^'(.*)'$/, (m, x) => x.includes('!') ? m : x.split(/[\s(]/)[0]));
           if (!r) continue;
+          if (runs && !r.ext && (r.hit || r.mod)) refs.push({ to: r.hit ? r.hit.id : '', mod: r.mod, path: M.path, start: L.start, end: L.end, str: s });
           if (r.hit && (runs || r.hit.modKind === 'bas')) { if (r.hit !== n) link(from, r.hit.id, 'string', where); }
           else if (strict && !r.hit && !r.ext && !/[&]/.test(code) && /^[A-Z\u0410-\u042F_].*[a-z\u0430-\u044F_]/.test(s) && vlStrings(A.phys, L).length === 1) prob('warning', `${runs[1]}: макрос «${s}» не найден в проекте`, where);
         }
@@ -269,7 +274,7 @@ function vbaLinks({ modules = [], ribbons = [], parts = [], book = '' }) {
       }
       el.nodeId = node ? node.id : '';
       for (const c of cbs) {
-        const r = macro(a[c]), want = ribbonArgs(el, c), at = { path: R.path, line: lineAt(el.pos[c]) }, cb = { attr: c, macro: a[c], to: r && r.hit ? r.hit.id : null };
+        const r = macro(a[c]), want = ribbonArgs(el, c), at = { path: R.path, line: lineAt(el.pos[c]) }, cb = { attr: c, macro: a[c], mod: r && r.mod || '', to: r && r.hit ? r.hit.id : null };
         node.callbacks.push(cb);
         if (!r) { prob('error', `Лента: ${c}="${a[c]}" — это не имя макроса`, at); continue; }
         if (!r.hit) { if (!r.ext) { cb.args = want; prob('error', `Лента: «${label}» вызывает ${a[c]} (${c}), а такого макроса нет`, Object.assign({ stub: { name: r.name, args: want, label }, from: node.id }, at)); stubs.push(r.name); } continue; }
@@ -277,14 +282,14 @@ function vbaLinks({ modules = [], ribbons = [], parts = [], book = '' }) {
         link(node.id, h.id, 'ribbon', Object.assign({ label: c }, at));
         const code = { path: h.path, line: h.line };
         if (h.modKind !== 'bas' && !vlMacroName(a[c]).mod) prob('error', `Макрос ленты «${h.name}» лежит в «${h.module}» — Excel ищет его только в обычных модулях`, code);
-        else if (!isPub(h)) prob('error', `Макрос ленты «${h.name}» объявлен Private — лента его не увидит`, code);
+        else if (!isPub(h)) prob('error', `Макрос ленты «${h.name}» объявлен Private — лента его не увидит`, Object.assign({ fix: { pub: h.id } }, code));
         else if (byMod.has(lc(h.name)) && byMod.get(lc(h.name)).kind === 'bas') prob('error', `Макрос «${h.name}» называется так же, как модуль, — лента его не найдёт. Переименуйте модуль`, code);
         if (r.many) prob('warning', `Макрос ленты «${h.name}» есть в модулях ${r.many.map(x => x.module).join(', ')} — Excel возьмёт любой из них`, code);
         if (!/^Sub$/i.test(h.kind)) prob('error', `Макрос ленты «${h.name}» должен быть Sub, а не ${h.kind}`, code);
         else {
           const need = h.params.filter(p => !/^(Optional|ParamArray)\b/i.test(p)).length;
           if (need > want.length + (el.local === 'command' ? 1 : 0) || // у команды-переключателя есть ещё pressed
-             (h.params.length < want.length && !h.params.some(p => /^ParamArray\b/i.test(p)))) prob('error', `«${h.name}» для ${c} должен принимать (${want.join(', ')}), а объявлен с (${h.params.join(', ') || 'без параметров'})`, code);
+             (h.params.length < want.length && !h.params.some(p => /^ParamArray\b/i.test(p)))) prob('error', `«${h.name}» для ${c} должен принимать (${want.join(', ')}), а объявлен с (${h.params.join(', ') || 'без параметров'})`, Object.assign(h.params.length < want.length ? { fix: { args: want, to: h.id } } : {}, code));
         }
       }
       for (const c of el.children) walk(c, g);
@@ -295,10 +300,12 @@ function vbaLinks({ modules = [], ribbons = [], parts = [], book = '' }) {
   for (const P of parts) {
     const seen = new Set();
     for (const m of P.text.matchAll(/\bmacro="([^"]+)"|<(?:\w+:)?FmlaMacro>([^<]+)</gi)) {
-      const s = xmlUnescape(m[1] || m[2]).replace(/^\[0\]!/, ''); if (seen.has(s) || /^\[\d+\]/.test(s)) continue; // [1]! — другая книга seen.add(s);
+      const s = xmlUnescape(m[1] || m[2]).replace(/^\[0\]!/, ''); if (seen.has(s) || /^\[\d+\]/.test(s)) continue; // [1]! — другая книга
+      seen.add(s);
       const r = macro(s), nm = m[1] ? /<(?:\w+:)?cNvPr\b[^>]*\bname="([^"]*)"/.exec(P.text.slice(m.index, m.index + 1500))
         : /<font[^>]*>([^<]+)<\/font>/i.exec(P.text.slice(P.text.lastIndexOf('<v:shape ', m.index), m.index)); // подпись кнопки
       if (!r) continue;
+      if (r.hit || r.mod) refs.push({ to: r.hit ? r.hit.id : '', mod: r.mod || '', path: P.path, part: m[1] || m[2] });
       const id = `s:${P.path}:${s}`;
       add({ id, type: 'ctl', ui: 'sheet', label: nm ? xmlUnescape(nm[1]) : r.name, kind: 'Кнопка на листе', group: 'Кнопки на листах', path: P.path, line: 1 });
       if (r.hit) { link(id, r.hit.id, 'sheet', { path: P.path, line: 1 }); r.hit.entry = r.hit.entry || 'sheet'; }
@@ -327,7 +334,7 @@ function vbaLinks({ modules = [], ribbons = [], parts = [], book = '' }) {
   }
   const rank = { error: 0, warning: 1, info: 2 };
   const uniq = new Set(), list = problems.filter(p => { const k = p.message + p.path + (p.stub ? '' : p.line); if (uniq.has(k)) return false; uniq.add(k); return true; }).sort((a, b) => rank[a.level] - rank[b.level]);
-  return { nodes, edges, out, inc, problems: list, modules: mods, ribbons: ribs };
+  return { nodes, edges, out, inc, problems: list, modules: mods, ribbons: ribs, refs, memberUse };
 }
 
 /** Соседи узла: столбцы слева (кто вызывает) и справа (что вызывает) до глубины depth */

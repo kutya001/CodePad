@@ -133,9 +133,9 @@ cmd('projectZip', 'Скачать проект (ZIP)', () => state.project ? dow
 cmd('exportToDisk', 'Сохранить проект в папку на компьютере…', () => state.project && state.project.kind === 'browser' ? exportProjectToDisk() : toast('Откройте проект из браузера', 'info'));
 cmd('openFolder', 'Открыть папку (проект)…', () => openProjectDialog());
 cmd('openFile', 'Открыть файл…', () => openFileDialog());
-cmd('save', 'Сохранить', () => saveTab(state.active), { needsTab: true });
+cmd('save', 'Сохранить', () => adnSaves(state.active) ? addinSave() : saveTab(state.active), { needsTab: true });
 cmd('saveAs', 'Сохранить как…', () => saveTab(state.active, { as: true }), { needsTab: true });
-cmd('saveAll', 'Сохранить все', () => saveAll());
+cmd('saveAll', 'Сохранить все', async () => { await saveAll(); if (adnSaves(state.active) && adn.rec && adn.rec.handle) await addinSave(); });
 cmd('closeTab', 'Закрыть вкладку', () => closeTab(state.active), { needsTab: true });
 cmd('closeAll', 'Закрыть все вкладки', () => closeTabs(state.tabs.slice()));
 cmd('closeProject', 'Закрыть проект', () => closeProject());
