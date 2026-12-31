@@ -13,7 +13,7 @@
    Версию держите равной APP_VERSION (npm run check сверяет). SW_BUILD
    при публикации заменяется на номер коммита (.github/workflows).
    ============================================================ */
-const SW_VERSION = '3.3';
+const SW_VERSION = '3.4';
 const SW_BUILD = '__BUILD__';
 const SHELL_CACHE = 'codepad-shell-' + SW_VERSION + '-' + SW_BUILD;
 const CDN_CACHE = 'codepad-cdn-v1';
@@ -87,8 +87,11 @@ async function networkFirst(req) {
 async function cacheFirst(req) {
   const cache = await caches.open(CDN_CACHE);
   const hit = await cache.match(req);
-  if (hit) return hit;
-  const res = await fetch(req);
-  if (res && (res.ok || res.type === 'opaque')) cache.put(req, res.clone());
-  return res;
+  if (hit && hit.type !== 'opaque') return hit;
+  // запрос с CORS: виден код ответа, и сбой сервера не останется в кэше навсегда
+  try {
+    const res = await fetch(new Request(req.url, { mode: 'cors', credentials: 'omit' }));
+    if (res.ok) { cache.put(req, res.clone()); return res; }
+    return hit || res;
+  } catch (e) { if (hit) return hit; throw e; }
 }

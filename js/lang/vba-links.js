@@ -71,7 +71,7 @@ function vlStrings(phys, L) {
 }
 /** «'Книга.xlam'!Проект.Модуль.Макрос» → { book, mod, name } */
 function vlMacroName(s) {
-  const m = /^(?:'([^']*)'!|([^!'"]*)!)?(?:[A-Za-z_\u0400-\u04FF][\w\u0400-\u04FF]*\.(?=[A-Za-z_\u0400-\u04FF][\w\u0400-\u04FF]*\.))?(?:([A-Za-z_\u0400-\u04FF][\w\u0400-\u04FF]*)\.)?([A-Za-z_\u0400-\u04FF][\w\u0400-\u04FF]*)$/.exec(s.trim());
+  const m = /^(?:'([^']*)'!|'?([^!'"]*)!)?(?:[A-Za-z_\u0400-\u04FF][\w\u0400-\u04FF]*\.(?=[A-Za-z_\u0400-\u04FF][\w\u0400-\u04FF]*\.))?(?:([A-Za-z_\u0400-\u04FF][\w\u0400-\u04FF]*)\.)?([A-Za-z_\u0400-\u04FF][\w\u0400-\u04FF]*)$/.exec(s.trim());
   return m && { book: baseName((m[1] || m[2] || '').replace(/\\/g, '/')), mod: m[3] || '', name: m[4], ext: /!/.test(s) };
 }
 
@@ -178,6 +178,7 @@ function vbaLinks({ modules = [], ribbons = [], parts = [], book = '' }) {
     let at = 0; const spans = [];
     for (const n of M.procs.values()) for (const [s, e] of n.spans) spans.push([s, e == null ? 1e9 : e, n]);
     spans.sort((x, y) => x[0] - y[0]);
+    spans.forEach((s, i) => { if (spans[i + 1] && s[1] >= spans[i + 1][0]) s[1] = spans[i + 1][0] - 1; }); // незакрытая (#If с двумя заголовками) — до следующего заголовка
     let locals = new Map(), cur = null, withs = [];
     for (const L of A.logical) {
       while (at < spans.length && L.start > spans[at][1]) at++;
@@ -244,7 +245,7 @@ function vbaLinks({ modules = [], ribbons = [], parts = [], book = '' }) {
         for (const s of vlStrings(A.phys, L)) {
           const r = macro(s.replace(/^'(.*)'$/, (m, x) => x.includes('!') ? m : x.split(/[\s(]/)[0]));
           if (!r) continue;
-          if (runs && !r.ext && (r.hit || r.mod)) refs.push({ to: r.hit ? r.hit.id : '', mod: r.mod, path: M.path, start: L.start, end: L.end, str: s });
+          if (runs && (r.hit || (r.mod && !r.ext))) refs.push({ to: r.hit ? r.hit.id : '', mod: r.mod, path: M.path, start: L.start, end: L.end, str: s });
           if (r.hit && (runs || r.hit.modKind === 'bas')) { if (r.hit !== n) link(from, r.hit.id, 'string', where); }
           else if (strict && !r.hit && !r.ext && !/[&]/.test(code) && /^[A-Z\u0410-\u042F_].*[a-z\u0430-\u044F_]/.test(s) && vlStrings(A.phys, L).length === 1) prob('warning', `${runs[1]}: макрос «${s}» не найден в проекте`, where);
         }

@@ -30,16 +30,19 @@ function pwaInit() {
     pwaRenderButton();
     toast('CodePad установлен как приложение', 'ok', 2500);
   });
+  const map = { sql: 'newSql', md: 'newMd', json: 'newJson', html: 'newHtml', vba: 'newVba' }, q = new URLSearchParams(location.search).get('new');
+  pwa.ready = new Promise(r => { pwa.go = r; }); if (q && map[q]) pwa.startNew = q;
   // «Открыть с помощью → CodePad» у установленного приложения (Chrome, Edge)
   if ('launchQueue' in window && window.launchQueue) {
     window.launchQueue.setConsumer(async params => {
+      await pwa.ready; // сначала прошлый сеанс: иначе он откроется поверх файла
+      const n = params.targetURL && new URL(params.targetURL).searchParams.get('new');
+      if (n && map[n]) { if (pwa.startNew === n) pwa.startNew = null; else runCmd(map[n]); }
       for (const h of params.files || []) { if (h.kind === 'file') await openFileHandle(h); }
     });
   }
   // ярлыки значка: ./?new=sql, ./?new=md
-  const q = new URLSearchParams(location.search).get('new');
-  const map = { sql: 'newSql', md: 'newMd', json: 'newJson', html: 'newHtml', vba: 'newVba' };
-  if (q && map[q]) setTimeout(() => { runCmd(map[q]); history.replaceState(null, '', location.pathname); }, 0);
+  if (q && map[q]) pwa.ready.then(() => { runCmd(map[q]); history.replaceState(null, '', location.pathname); });
   pwaMobileLayout();
   // на телефоне касание редактора убирает выехавшие панели
   $('#center').addEventListener('pointerdown', () => {

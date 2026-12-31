@@ -273,3 +273,35 @@ test('ИИ: правки файлов — точечная замена, уни�
   eq(C.ai.stagedTo.map(e => [e.path, e.isNew, e.add, e.del]), [['a.sql', false, 2, 2], ['b/new.sql', true, 1, 0]]);
   C.state.project = null; C.ai.staged = null; C.ai.stagedTo = null;
 });
+
+/** Копия без чужих прототипов: модули живут в отдельном контексте */
+const same = x => JSON.parse(JSON.stringify(x));
+test('CSV: разделитель, кавычки, типы столбцов, перевод в SQL, JSON и Markdown', () => {
+  assert.equal(C.tableDelim('a;b;c\n1,5;2;3\n4;5;6'), ';');
+  assert.equal(C.tableDelim('a\tb\n1\t2'), '\t');
+  const rows = C.tableParse('Имя;Сумма;ИНН\n"Азат; ""А""";10,5;0123\n"две\nстроки";2;0456\n', ';');
+  assert.deepEqual(same(rows.map(r => r.line)), [1, 2, 3]);
+  assert.equal(rows[1].cells[0], 'Азат; "А"');
+  const cols = C.tableHead(rows[0].cells, 3), body = rows.slice(1).map(r => r.cells);
+  assert.deepEqual(same(C.tableNumCols(cols, body)), [false, true, false], 'код с нулём впереди — не число');
+  assert.deepEqual(same(C.tableHead(['a', 'A', ''], 3)), ['a', 'A 2', 'Столбец 3']);
+  assert.equal(C.tableNum('1 234,56'), 1234.56);
+  assert.match(C.tableToSql(cols, [["О'к", '10,5', '0123']], 'T'), /N?'О''к', 10\.5, N?'0123'/);
+  assert.equal(JSON.parse(C.tableToJson(cols, body))[0]['Сумма'], 10.5);
+  assert.deepEqual(same(C.tableParse(C.tableToCsv(cols, body), ';').map(r => r.cells)), [same(cols), ...same(body)]);
+});
+
+test('SQL: запятая не уходит в комментарий, многострочные строки не меняются, сжатие', () => {
+  const f = C.formatSQL('create table t(\n id int -- ключ\n ,n int -- имя\n)');
+  assert.match(f, /INT, -- ключ/);
+  const s = "'a\n  b,\n\n\n\nc'", src = `begin\n select ${s} x\nend`;
+  assert.ok(C.formatSQL(src).includes(s)); assert.ok(C.formatSQL(C.formatSQL(src)).includes(s));
+  assert.equal(C.sqlMinify("select 'a  \n   b' ,  1\nGO\nselect 2"), "select 'a  \n   b', 1\nGO\nselect 2");
+});
+
+test('JSON, CSS, Markdown: значения и селекторы не портятся', () => {
+  assert.equal(C.jsonRepair('{"a":"x,}",}'), '{"a":"x,}"}');
+  assert.equal(C.cssMinify('.a :hover{color : red}'), '.a :hover{color:red}');
+  assert.equal(C.mdParseTsv('\tif (a) {\n\t}'), null);
+  assert.equal(same(C.mdParseTsv('a\tb\n1\t2')).length, 2);
+});

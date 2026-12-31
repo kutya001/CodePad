@@ -73,14 +73,14 @@ function revealLine(line, select = false) {
   editor.revealLineInCenterIfOutsideViewport(line); editor.focus();
 }
 function sortLines(desc) {
-  transformSelOrAll(t => {
+  textApplyLines(t => {
     const nl = t.includes('\r\n') ? '\r\n' : '\n';
     const lines = t.split(/\r\n|\n/);
     const trailing = lines[lines.length - 1] === '' ? lines.pop() : null;
     lines.sort((a, b) => a.localeCompare(b, 'ru', { numeric: true, sensitivity: 'base' }) * (desc ? -1 : 1));
     if (trailing !== null) lines.push('');
     return lines.join(nl);
-  }, 'sort');
+  });
 }
 function uniqueLines() {
   let removed = 0;
@@ -88,10 +88,10 @@ function uniqueLines() {
     const nl = t.includes('\r\n') ? '\r\n' : '\n';
     const seen = new Set(), out = [];
     for (const l of t.split(/\r\n|\n/)) { if (l.trim() && seen.has(l)) { removed++; continue; } seen.add(l); out.push(l); }
-    return removed ? out.join(nl) : null; // повторов нет — текст не трогаем
+    return removed ? out.join(nl) : t;
   };
-  transformSelOrAll(one, 'unique');
-  toast(removed ? `Удалено повторов: ${removed}` : 'Повторяющихся строк нет', removed ? 'ok' : 'info', 1600);
+  textApplyLines(one);
+  if (removed) toast(`Удалено повторов: ${removed}`, 'ok', 1600);
 }
 function cycleTab(d) {
   if (!state.tabs.length) return;
@@ -628,6 +628,7 @@ const TOOLBARS = {
     { cmd: 'jsCheck', icon: 'shield', label: 'Проверить', title: 'Показать синтаксические ошибки' },
   ],
   text: [
+    { cmd: 'tableView', icon: 'table', label: 'Таблица', title: 'Показать CSV таблицей: поиск, сортировка, перевод в SQL и JSON' },
     { cmd: 'sortLines', icon: 'sort', label: 'Сортировать', title: 'Сортировать строки по алфавиту' },
     { cmd: 'uniqueLines', icon: 'list-x', label: 'Без повторов', title: 'Удалить повторяющиеся строки' },
     { cmd: 'trimTrailing', icon: 'eraser', title: 'Удалить пробелы в конце строк' },

@@ -22,9 +22,12 @@ function vbaRenameWhy(G, n, name) {
   if (name.length > (isMod ? 31 : 255)) return 'Слишком длинное имя';
   if (VBA_WORDS.has(k)) return `«${name}» — служебное слово VBA`;
   if (isMod && (n.kind === 'frm' || n.kind === 'doc')) return 'Формы, книгу и листы переименовывают в Excel';
+  const iface = isMod ? was : n.module.toLowerCase();
+  if (G.modules.some(M => M.implements.some(x => x.toLowerCase() === iface))) return `«${isMod ? n.name : n.module}» — интерфейс (Implements): переименуйте вручную вместе с классами`;
   if (!isMod) {
     if (/^(event|auto)$/.test(n.entry || '')) return 'Это обработчик события: его имя задаёт Excel';
     if (G.edges.some(e => e.to === n.id && e.kind === 'formula')) return 'Функция используется в формулах листа — переименуйте её в Excel';
+    if (n.modKind === 'bas' && G.modules.some(M => M.a.logical.some(L => new RegExp(`\\.\\s*${n.module}\\s*\\.\\s*${n.name}(?![\\w\\u0400-\\u04FF])`, 'i').test(L.code)))) return `«${n.name}» вызывают через имя проекта — переименуйте вручную`;
     if (n.modKind !== 'bas' && G.memberUse.has(was)) return `К «${n.name}» обращаются через переменную без типа — переименуйте вручную поиском`;
   }
   if (k === was) return '';
@@ -35,6 +38,11 @@ function vbaRenameWhy(G, n, name) {
   // то же слово там, где стоит старое имя, — переменная перекроет макрос
   const paths = new Set([n.path, ...G.refs.filter(r => r.to === n.id).map(r => r.path)]);
   for (const M of G.modules) if (paths.has(M.path) && M.a.logical.some(L => !L.attribute && vlCount(L.code, k))) return `Слово «${name}» уже занято в модуле «${M.name}»`;
+  // общий макрос перекроет встроенную функцию (Format, Left…) и в тех модулях, где его не вызывают
+  if (!isMod && n.modKind === 'bas' && !/private/i.test(n.scope)) {
+    const re = new RegExp(`(^|[^.\\w\\u0400-\\u04FF])${name}(?![\\w\\u0400-\\u04FF])`, 'i');
+    for (const M of G.modules) if (M.a.logical.some(L => !L.attribute && re.test(L.code))) return `Слово «${name}» уже занято в модуле «${M.name}»`;
+  }
   return '';
 }
 /** Новые тексты файлов: Map(путь → текст). src — то, из чего построен граф G */
@@ -44,14 +52,14 @@ function vbaRename(G, src, n, name) {
   const text = new Map([...src.modules, ...src.ribbons, ...src.parts].map(f => [f.path, f.text]));
   const mark = (path, start, end, nth) => { if (!marks.has(path)) marks.set(path, []); marks.get(path).push({ start, end, nth }); };
   /** «Книга!Модуль.Макрос» с новым именем */
-  const swap = s => isMod ? s.replace(/([A-Za-z_\u0400-\u04FF][\w\u0400-\u04FF]*)(\.[A-Za-z_\u0400-\u04FF][\w\u0400-\u04FF]*)$/, (m, a, b) => a.toLowerCase() === was ? name + b : m) : s.replace(/[A-Za-z_\u0400-\u04FF][\w\u0400-\u04FF]*$/, name);
+  const swap = s => /^'[^'!]*'$/.test(s) ? s.replace(/^'[^\s(']+/, x => "'" + swap(x.slice(1))) : isMod ? s.replace(/([A-Za-z_\u0400-\u04FF][\w\u0400-\u04FF]*)(\.[A-Za-z_\u0400-\u04FF][\w\u0400-\u04FF]*)$/, (m, a, b) => a.toLowerCase() === was ? name + b : m) : s.replace(/[A-Za-z_\u0400-\u04FF][\w\u0400-\u04FF]*$/, name);
   const mine = r => isMod ? r.mod === was : r.to === n.id;
   for (const r of G.refs) if (r.word && r.to === n.id) mark(r.path, r.start, r.end, r.n);
   if (!isMod) for (const [a] of n.spans) mark(n.path, a, G.modules.find(m => m.path === n.path).a.logical.find(L => L.start === a).end, 0);
   const lines = p => { if (!files.has(p)) files.set(p, text.get(p).split('\n')); return files.get(p); };
   for (const [p, list] of marks) {
     const l = lines(p), at = []; // сначала все места, потом замена с конца
-    for (const m of list) { let k = 0; for (let i = m.start; i <= m.end; i++) for (const w of vbaStripLine(l[i]).code.matchAll(/[A-Za-z_\u0400-\u04FF][\w\u0400-\u04FF]*/g)) if (w[0].toLowerCase() === was && k++ === m.nth) at.push([i, w.index]); }
+    for (const m of list) { let k = 0; for (let i = m.start; i <= m.end; i++) for (const w of vbaStripLine(l[i]).code.matchAll(/[A-Za-z_\u0400-\u04FF][\w\u0400-\u04FF]*/g)) if (w[0].toLowerCase() === was && k++ === m.nth && !at.some(x => x[0] === i && x[1] === w.index)) at.push([i, w.index]); }
     for (const [i, c] of at.sort((a, b) => b[0] - a[0] || b[1] - a[1])) l[i] = l[i].slice(0, c) + name + l[i].slice(c + was.length);
   }
   for (const r of G.refs) if (r.str && mine(r)) { const l = lines(r.path); for (let i = r.start; i <= r.end; i++) l[i] = l[i].split(`"${r.str.replace(/"/g, '""')}"`).join(`"${swap(r.str).replace(/"/g, '""')}"`); }

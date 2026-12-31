@@ -80,7 +80,7 @@ function mdMarked() {
   const M = new window.marked.Marked({ gfm: true, breaks: false });
   const at = (src, s) => { const i = src.indexOf(s); return i < 0 ? undefined : i; };
   const inline = (name, mark, re, make, render) => ({ name, level: 'inline', start: src => at(src, mark), tokenizer(src) { const m = re.exec(src); return m ? Object.assign({ type: name, raw: m[0] }, make.call(this, m)) : undefined; }, renderer: render });
-  const block = (name, startRe, tok, render) => ({ name, level: 'block', start: src => { const m = startRe.exec(src); return m ? m.index : undefined; }, tokenizer: tok, renderer: render });
+  const block = (name, startRe, tok, render) => ({ name, level: 'block', start: src => { const e = src.search(/\n[ \t]*\n/), m = startRe.exec(e < 0 ? src : src.slice(0, e)); return m ? m.index : undefined; }, tokenizer: tok, renderer: render });
   M.use({
     extensions: [
       inline('mdWiki', '[[', /^(!?)\[\[([^[\]\n]+?)\]\]/, m => {

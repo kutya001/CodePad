@@ -26,12 +26,13 @@ async function init() {
     mdLiveInit();
     designInit();
     setupDnD();
-    mobileInit();
+    mobileInit(); mobLongPress();
     editorContextInit();
     vbaClipInit(); // раньше onGlobalKey: команда должна знать раскладку нажатой клавиши
     window.addEventListener('keydown', onGlobalKey, true);
     pwaInit();
     createEditor();
+    nppInit();
     await dbLoadAll();
     applyTheme(settings.theme);
     syntaxInit();
@@ -44,6 +45,7 @@ async function init() {
     if (!state.tabs.length) openBlank(); // сразу чистый лист — можно печатать
     await autoReopenProject();
     await restoreLoose();
+    pwa.go();
   } catch (e) {
     console.error(e);
     fatal('Не удалось запустить CodePad', e && e.stack ? e.message : String(e));

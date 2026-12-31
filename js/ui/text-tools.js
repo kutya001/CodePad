@@ -172,7 +172,7 @@ cmd('unfoldHere', 'Развернуть блок', trig('editor.unfold'), { need
 for (let n = 1; n <= 5; n++) cmd('foldLevel' + n, 'Свернуть уровень ' + n, trig('editor.foldLevel' + n), { needsTab: true });
 cmd('indentMore', 'Увеличить отступ', trig('editor.action.indentLines'), { needsTab: true });
 cmd('indentLess', 'Уменьшить отступ', trig('editor.action.outdentLines'), { needsTab: true });
-cmd('readOnly', 'Только чтение', () => { const t = state.active; t.readOnly = !t.readOnly; editor.updateOptions({ readOnly: t.readOnly }); if (mdLiveOn()) mdLiveReadOnly(); setStatusFlash(t.readOnly ? 'Файл только для чтения' : 'Правка включена', 'info'); renderTabs(); }, { needsTab: true });
+cmd('readOnly', 'Только чтение', () => { const t = state.active; t.readOnly = !t.readOnly; editor.updateOptions({ readOnly: t.readOnly }); if (side.ed && side.tab === t) side.ed.updateOptions({ readOnly: t.readOnly }); if (mdLiveOn()) mdLiveReadOnly(); setStatusFlash(t.readOnly ? 'Файл только для чтения' : 'Правка включена', 'info'); renderTabs(); }, { needsTab: true });
 cmd('reload', 'Перечитать с диска', async () => {
   const t = state.active;
   if (!t.handle) { toast('Файл ещё не сохранён на диск', 'info', 1800); return; }

@@ -10,7 +10,7 @@ function editorLook() {
     fontSize: settings.fontSize, fontFamily: settings.fontFamily, fontLigatures: !!settings.fontLigatures, lineHeight: settings.lineHeight || 0,
     wordWrap: settings.wordWrap || phone ? 'on' : 'off', wrappingIndent: 'same', minimap: { enabled: settings.minimap && !phone },
     renderWhitespace: settings.whitespace ? 'all' : 'selection', stickyScroll: { enabled: settings.stickyScroll },
-    lineNumbers: settings.lineNumbers ? 'on' : 'off', lineNumbersMinChars: phone ? 2 : 4, lineDecorationsWidth: phone ? 4 : 10, glyphMargin: !!(state.active && state.active.bmIds && state.active.bmIds.length),
+    rulers: settings.ruler ? [settings.ruler] : [], lineNumbers: settings.lineNumbers ? 'on' : 'off', lineNumbersMinChars: phone ? 2 : 4, lineDecorationsWidth: phone ? 4 : 10, glyphMargin: !!(state.active && state.active.bmIds && state.active.bmIds.length),
     smoothScrolling: true, cursorBlinking: 'smooth', cursorSmoothCaretAnimation: 'explicit', renderLineHighlight: 'all', scrollBeyondLastLine: false, mouseWheelZoom: true,
     bracketPairColorization: { enabled: settings.bracketColors !== false }, guides: { bracketPairs: 'active', indentation: true }, matchBrackets: 'always', occurrencesHighlight: 'singleFile',
     folding: !phone, foldingStrategy: 'auto', showFoldingControls: 'mouseover', unicodeHighlight: { ambiguousCharacters: false }, padding: { top: 4, bottom: phone ? 60 : 4 },

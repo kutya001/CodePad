@@ -125,3 +125,17 @@ function mobInsert(text) {
   else if (t && t === mdLiveActiveField()) mdLiveInsertText(text);
   else if (t) document.execCommand('insertText', false, text);
 }
+
+/** iPhone и iPad не присылают «правую кнопку» при долгом касании — делаем сами */
+function mobLongPress() {
+  if (!/iPhone|iPad|iPod/.test(navigator.userAgent) && !(/Mac/.test(navigator.platform) && navigator.maxTouchPoints > 1)) return;
+  let timer = 0, at = null, fired = false;
+  const stop = () => clearTimeout(timer);
+  document.addEventListener('touchstart', e => {
+    stop(); fired = false; if (e.touches.length !== 1 || !e.target.closest || !e.target.closest('#tree, #tabbar, #adnDock, #adnMods')) return;
+    const p = e.touches[0]; at = { x: p.clientX, y: p.clientY }; const target = e.target;
+    timer = setTimeout(() => { fired = true; target.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: at.x, clientY: at.y })); }, 550);
+  }, { passive: true });
+  document.addEventListener('touchmove', e => { const p = e.touches[0]; if (at && Math.hypot(p.clientX - at.x, p.clientY - at.y) > 10) stop(); }, { passive: true });
+  document.addEventListener('touchend', e => { stop(); if (fired) { e.preventDefault(); fired = false; } }, { passive: false });
+}

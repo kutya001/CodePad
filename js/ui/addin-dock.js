@@ -39,7 +39,7 @@ async function adkShow({ sel = null, form = '' } = {}) {
   const first = !adk.on; adk.on = true; adk.full = false; LS.set('adnDock', true);
   document.body.classList.add('adk-on');
   if (first || adkPhone()) { if (!adkPhone()) adk.sidebar = settings.sidebar; settings.sidebar = false; if (!adkPhone()) { adk.right = settings.rightPanel; settings.rightPanel = false; } applyLayout(); pwaAfterOpen(); }
-  if (!adn.G.ribbons.some(r => r.path === adk.rib)) { adk.rib = (adn.G.ribbons.find(r => /14/.test(r.path)) || adn.G.ribbons[0] || {}).path || ''; adk.sel = null; adk.tab = 0; }
+  if (!adn.G.ribbons.some(r => r.path === adk.rib)) { adk.rib = (adn.G.ribbons.find(r => /14/.test(baseName(r.path))) || adn.G.ribbons[0] || {}).path || ''; adk.sel = null; adk.tab = 0; }
   const forms = adn.G.modules.filter(m => m.kind === 'frm');
   if (form) { adk.view = 'forms'; adk.form = form; } else if (sel) adk.view = 'ribbon'; else if (!adk.rib && forms.length) adk.view = 'forms'; else if (adk.view === 'forms' && !forms.length) adk.view = 'ribbon';
   if (sel) adkSelect(sel, true); else adkRender();
@@ -200,7 +200,13 @@ async function adkMakeMacro(n, attr) {
   await adnStubs([{ stub: { name: vlMacroName(name) ? vlMacroName(name).name : name, args: ribbonArgs(n, attr), label: n.attrs.label || n.attrs.id || '' } }]);
   await adkRefresh();
 }
+/** Макрос вызывают ещё и из кода: новые параметры сломают те вызовы */
+function adkCalled(id) {
+  if (!(adn.G.inc.get(id) || []).some(e => e.kind === 'call' || e.kind === 'string')) return false;
+  toast(`«${adn.G.nodes.get(id).name}» вызывают и из кода: сделайте для кнопки отдельный макрос`, 'warn', 6000); return true;
+}
 async function adkFixParams(to, args) {
+  if (adkCalled(to)) return;
   const m = adn.G.nodes.get(to), t = await adkCode(m.path, m.line); if (!t) return;
   const was = t.model.getValue(); adkReplace(t.model, was, vbaAddParams(was, m.line, args)); await adkRefresh();
 }

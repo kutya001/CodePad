@@ -13,6 +13,7 @@ const DEFAULT_SETTINGS = {
   toolbar: true, typeBar: false, statusbar: true, nppKeys: true, closeBlocks: true, autoCase: false, lineNumbers: true, splitDir: 'row', splitRatio: 0.5,
   sidebar: false, rightPanel: false, rightTab: 'outline', sidebarW: 260, rightW: 320, mdSplit: 0.5, treeFilter: 'all', consoleH: 180,
   syntaxDark: 'cp-dark', syntaxLight: 'cp-light', syntaxClassic: 'npp', syntaxCustom: {}, syntaxThemes: [], lineHeight: 0, fontLigatures: false, bracketColors: true,
+  history: true, ruler: 0, keys: {},
 };
 /** Номер раскладки настроек: растёт, когда меняются исходные значения, которые надо применить и у прежних пользователей */
 const SETTINGS_VER = 3;

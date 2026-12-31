@@ -193,6 +193,7 @@ const VFS = (() => {
   async function remove(id) {
     opened.delete(id);
     await IDB.delPrefix('vf:' + id + ':');
+    await IDB.delPrefix('hist:p:vp:' + id + ':'); // и история версий его файлов
     await IDB.del(META(id));
   }
   async function rename(id, name) {

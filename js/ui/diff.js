@@ -86,6 +86,8 @@ function closeDiff(silent) {
   diff.temp = []; diff.opts = null; diff.changes = [];
   if (!silent && editor && editor.getModel()) editor.focus();
 }
+/** Вкладку закрывают, а она открыта в сравнении */
+function diffOnClose(tab) { const m = isDiffOpen() && diffEditor && diffEditor.getModel(); if (m && (m.original === tab.model || m.modified === tab.model)) closeDiff(true); }
 function isDiffOpen() { const v = $('#diffView'); return v && !v.hidden; }
 
 function compareWithSaved() {

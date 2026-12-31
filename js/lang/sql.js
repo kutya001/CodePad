@@ -339,6 +339,7 @@ function tsqlFormatBatch(src, opts, lineBase) {
     parts.forEach((part, k) => {
       const trail = part.filter(t => t.trailing);
       const body = part.filter(t => !t.trailing);
+      while (body.length && body[body.length - 1].t === 'lc') trail.unshift(body.pop()); // иначе запятая уйдёт в комментарий
       const lines = body.length ? joinToks(body) : [''];
       const last = k === parts.length - 1;
       lines[lines.length - 1] += (last ? close : ',') + trail.map(t => ' ' + t.v).join('');
@@ -718,6 +719,9 @@ function formatBatchPlain(s, opts) {
 function formatSQL(text, o = {}) {
   if (!window.sqlFormatter) throw new Error('Модуль форматирования SQL не загрузился (нет доступа к интернету?)');
   const opts = Object.assign({ keywordCase: 'upper', indent: '4', commas: 'trailing', logical: 'before' }, o);
+  // многострочные строки прячем: внутри кавычек менять ничего нельзя
+  const strs = [];
+  text = tsqlTokenize(text).map(t => (t.t === 'str' || t.t === 'id') && t.v.includes('\n') ? (t.t === 'id' ? '[__cps' : "'__cps") + (strs.push(t.v) - 1) + (t.t === 'id' ? '__]' : "__'") : t.v).join('');
   const { m2 } = sqlMask(text);
   const gos = sqlGoLines(m2);
   const parts = [];
@@ -740,7 +744,7 @@ function formatSQL(text, o = {}) {
     pieces.push(f + (part.go ? (f ? '\n' : '') + goWord : ''));
   }
   const res = pieces.filter((x, i) => x || i < pieces.length - 1).join('\n\n').replace(/\n{3,}/g, '\n\n');
-  return res.trimEnd() + (/\n$/.test(text) ? '\n' : '');
+  return (res.trimEnd() + (/\n$/.test(text) ? '\n' : '')).replace(/['[]__cps(\d+)__['\]]/g, (_, i) => strs[+i]);
 }
 
 function sqlLeadingCommas(s) {
@@ -761,14 +765,14 @@ function sqlMinify(text) {
   const { m2 } = sqlMask(text);
   const gos = new Map(sqlGoLines(m2).map(g => [g.start, g]));
   const n = text.length;
-  let out = '', i = 0, space = false;
+  let out = '', i = 0, space = false, prev = ''; // prev — последний символ: искать его в конце out слишком долго
   const emit = s => {
-    if (space && out && !/[\s(]$/.test(out) && !/^[),;]/.test(s)) out += ' ';
-    space = false; out += s;
+    if (space && prev && !/[\s(]/.test(prev) && !/^[),;]/.test(s)) out += ' ';
+    space = false; out += s; prev = s[s.length - 1];
   };
   while (i < n) {
     const g = gos.get(i);
-    if (g) { out = out.trimEnd() + '\nGO\n'; i = g.end; space = false; continue; }
+    if (g) { out = out.trimEnd() + '\nGO\n'; prev = '\n'; i = g.end; space = false; continue; }
     const c = text[i], d = text[i + 1];
     if (c === '-' && d === '-') { while (i < n && text[i] !== '\n') i++; space = true; continue; }
     if (c === '/' && d === '*') {
@@ -783,10 +787,10 @@ function sqlMinify(text) {
       emit(text.slice(i, j)); i = j; continue;
     }
     if (c === ' ' || c === '\t' || c === '\n' || c === '\r') { space = true; i++; continue; }
-    if (c === ',') { out = out.replace(/ $/, ''); out += ', '; space = false; i++; while (i < n && /\s/.test(text[i])) i++; continue; }
+    if (c === ',') { out += ', '; prev = ' '; space = false; i++; while (i < n && /\s/.test(text[i])) i++; continue; }
     emit(c); i++;
   }
-  return out.replace(/ +\n/g, '\n').replace(/\n +/g, '\n').trim();
+  return out.trim();
 }
 
 /* ---------- Регистр ключевых слов ---------- */

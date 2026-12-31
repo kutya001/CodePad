@@ -104,24 +104,35 @@ async function ghLink() { return state.project ? (await IDB.get(ghLinkKey(state.
 async function ghSaveLink(link, projectId) { await IDB.put(ghLinkKey(projectId || state.project.id), link); }
 async function ghUnlink() { if (state.project) await IDB.del(ghLinkKey(state.project.id)); }
 
-/* ---------- .gitignore (основные правила) ---------- */
+/* ---------- .gitignore: последнее подошедшее правило решает, «!» возвращает файл ---------- */
 function ghIgnoreMatcher(text) {
   const rules = [];
   for (let line of (text || '').split(/\r?\n/)) {
     line = line.trim();
-    if (!line || line.startsWith('#') || line.startsWith('!')) continue;
+    if (!line || line.startsWith('#')) continue;
+    const neg = line.startsWith('!'); if (neg) line = line.slice(1);
     const dirOnly = line.endsWith('/');
     let pat = line.replace(/\/+$/, '');
     const anchored = pat.includes('/');
     pat = pat.replace(/^\//, '');
-    const src = pat.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*\*\/?/g, '\u0000').replace(/\*/g, '[^/]*').replace(/\?/g, '[^/]').replace(/\u0000/g, '(?:.*/)?');
-    rules.push({ re: new RegExp('^' + src + '$'), anchored, dirOnly });
+    let src = '';
+    for (let i = 0; i < pat.length; i++) {
+      const c = pat[i];
+      if (c === '*' && pat[i + 1] === '*') { i++; if (pat[i + 1] === '/') { i++; src += '(?:.*/)?'; } else src += '.*'; }
+      else if (c === '*') src += '[^/]*';
+      else if (c === '?') src += '[^/]';
+      else if (c === '[') { const e = pat.indexOf(']', i + 2); if (e < 0) src += '\\['; else { src += '[' + pat.slice(i + 1, e).replace(/^!/, '^').replace(/\\/g, '\\\\') + ']'; i = e; } }
+      else src += c.replace(/[.+^${}()|\]\\]/g, '\\$&');
+    }
+    try { rules.push({ re: new RegExp('^' + src + '$'), anchored, dirOnly, neg }); } catch { /* непонятное правило пропускаем */ }
   }
   return path => {
     const segs = path.split('/');
-    for (const r of rules) {
-      if (r.anchored) { for (let k = 1; k <= segs.length; k++) { if ((k < segs.length || !r.dirOnly) && r.re.test(segs.slice(0, k).join('/'))) return true; } }
-      else for (let k = 0; k < segs.length; k++) { if (r.dirOnly && k === segs.length - 1) continue; if (r.re.test(segs[k])) return true; }
+    for (let k = 1; k <= segs.length; k++) {
+      const sub = segs.slice(0, k).join('/'), isDir = k < segs.length;
+      let hit = false;
+      for (const r of rules) if ((isDir || !r.dirOnly) && r.re.test(r.anchored ? sub : segs[k - 1])) hit = !r.neg;
+      if (hit) return true;
     }
     return false;
   };
@@ -130,10 +141,15 @@ const ghIsSkipped = (link, p) => p.split('/').some(s => IGNORED_DIRS.has(s)) || 
 
 /* ---------- Статус: что изменено относительно последней синхронизации ---------- */
 const ghShaCache = new Map();   // путь → {lm, size, sha}
+/** Файл точно как на диске: в своей кодировке и без несохранённых правок */
+async function ghDiskBytes(path) {
+  const f = await (await resolveFileHandle(path)).getFile();
+  return new Uint8Array(await f.arrayBuffer());
+}
 async function ghLocalFiles() {
   const out = new Map();
   const files = [];
-  for await (const f of walkFiles(state.project.handle, 20000)) files.push(f);
+  for await (const f of walkFiles(state.project.handle, 20000, { strict: true })) files.push(f);
   await ghPool(files, 8, async f => {
     try {
       const file = await f.handle.getFile();
@@ -143,7 +159,9 @@ async function ghLocalFiles() {
       const sha = await gitBlobSha(new Uint8Array(await file.arrayBuffer()));
       ghShaCache.set(key, { lm: file.lastModified, size: file.size, sha });
       out.set(f.path, { sha, size: file.size, handle: f.handle });
-    } catch { }
+    } catch { // пропустить нельзя: файл сочтут удалённым и уберут с GitHub
+      throw new GhError('Не удалось прочитать ' + f.path + ' — возможно, файл занят другой программой. Закройте её и повторите.', 0);
+    }
   });
   return out;
 }
@@ -174,6 +192,9 @@ async function ghAfterLocalChanges() {
   await checkAllExternal();
 }
 
+/** Файлы, которые здесь скрыты .gitignore, а на GitHub появились с другим содержимым: затирать их нельзя */
+const ghHidden = (link, local, remote, paths) => [...paths].filter(p => local.has(p) && !link.files[p] && remote.files[p] && remote.files[p].sha !== local.get(p).sha).map(path => ({ path }));
+
 /* ---------- Отправка: commit + push ---------- */
 async function ghPush(message, { onStep } = {}) {
   const step = t => onStep && onStep(t);
@@ -192,7 +213,7 @@ async function ghPush(message, { onStep } = {}) {
   if (remote.empty) {
     // в пустой репозиторий первый коммит создаётся через Contents API
     const first = changes.find(c => c.kind !== 'D');
-    const bytes = await readProjectBytes(first.path);
+    const bytes = await ghDiskBytes(first.path);
     step('Создаю первый коммит…');
     await gh(`${R}/contents/${ghEnc(first.path)}`, { method: 'PUT', body: { message, content: bytesToBase64(bytes), branch } });
     remote = await ghRemoteState(owner, repo, branch);
@@ -201,7 +222,7 @@ async function ghPush(message, { onStep } = {}) {
   // если на GitHub появились новые коммиты — можно отправить, только если они не трогают те же файлы
   const remoteChanged = remote.head !== link.head ? ghChangedPaths(link.files, remote.files) : new Set();
   const same = c => c.kind === 'D' ? !remote.files[c.path] : !!(remote.files[c.path] && local.get(c.path) && local.get(c.path).sha === remote.files[c.path].sha);
-  const overlap = changes.filter(c => remoteChanged.has(c.path) && !same(c));
+  const overlap = changes.filter(c => remoteChanged.has(c.path) && !same(c)).concat(ghHidden(link, local, remote, remoteChanged));
   if (overlap.length) {
     throw new GhError(`Эти файлы изменены и здесь, и на GitHub: ${overlap.slice(0, 5).map(c => c.path).join(', ')}${overlap.length > 5 ? '…' : ''}.\nСначала нажмите «Получить» — ваши правки сохранятся, а затем отправьте снова.`, 'conflict');
   }
@@ -209,14 +230,15 @@ async function ghPush(message, { onStep } = {}) {
   let done = 0;
   const uploads = changes.filter(c => c.kind !== 'D');
   await ghPool(uploads, 4, async c => {
-    const bytes = await readProjectBytes(c.path);
-    if (!bytes) throw new GhError('Не удалось прочитать ' + c.path, 0);
+    let bytes;
+    try { bytes = await ghDiskBytes(c.path); } catch { throw new GhError('Не удалось прочитать ' + c.path, 0); }
     const blob = await gh(`${R}/git/blobs`, { method: 'POST', body: { content: bytesToBase64(bytes), encoding: 'base64' } });
     const mode = (remote.files[c.path] || link.files[c.path] || {}).mode || '100644';
     entries.push({ path: c.path, mode, type: 'blob', sha: blob.sha });
     step(`Загружаю файлы: ${++done} из ${uploads.length}`);
   });
   for (const c of changes) if (c.kind === 'D' && remote.files[c.path]) entries.push({ path: c.path, mode: remote.files[c.path].mode, type: 'blob', sha: null });
+  if (!entries.length) { await ghPull({ onStep }); return { nothing: true }; } // те же правки уже есть на GitHub
   step('Создаю коммит…');
   const tree = await gh(`${R}/git/trees`, { method: 'POST', body: { base_tree: remote.tree, tree: entries } });
   const commit = await gh(`${R}/git/commits`, { method: 'POST', body: { message, tree: tree.sha, parents: [remote.head] } });
@@ -249,6 +271,7 @@ async function ghPull({ onStep } = {}) {
   step('Сравниваю с вашими правками…');
   const { changes, local } = await ghStatus(link);
   const localChanged = new Set(changes.map(c => c.path));
+  for (const c of ghHidden(link, local, remote, ghChangedPaths(link.files, remote.files))) localChanged.add(c.path);
   const remoteChanged = [...ghChangedPaths(link.files, remote.files)].filter(p => !ghIsSkipped(link, p));
   const conflicts = [], applied = [];
   const todo = [];

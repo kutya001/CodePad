@@ -40,6 +40,7 @@ function openSettings() {
     el('h4', { text: 'Редактор и файлы' }),
     row('Отступ для новых файлов', 'Для открытых файлов отступ определяется по содержимому', el('div', { class: 'set-checks' }, num('tabSize', 1, 8), chk('insertSpaces', 'Пробелами'))),
     row('Умный ввод', null, el('div', { class: 'set-checks' }, chk('closeBlocks', 'Закрывать блоки: End If, END…'), chk('autoCase', 'SQL: слова сразу ЗАГЛАВНЫМИ'), chk('nppKeys', 'Клавиши как в Notepad++', () => { keysRebuild(); buildMainToolbar(); applyLayout(); }))),
+    row('Горячие клавиши', 'Своё сочетание для любой команды', el('button', { class: 'btn', type: 'button', html: icon('keyboard') + '<span>Настройка клавиш…</span>', onclick: () => keysDialog() })),
     row('Автосохранение', 'Только для файлов, которые уже сохранены на диске или в проекте', sel('autosave', [['off', 'Выключено'], ['delay', 'Через 1,5 с после правки'], ['blur', 'При переключении вкладки']])),
     row('Конец строки', 'Для новых файлов (SQL и VBA всегда CRLF)', sel('defaultEol', [['LF', 'LF — Unix, веб'], ['CRLF', 'CRLF — Windows']])),
     row('Кодировка VBA', 'Редактор VBE на русской Windows ожидает Windows-1251', sel('vbaEncoding', [['windows-1251', 'Windows-1251'], ['utf-8', 'UTF-8']])),
@@ -57,12 +58,25 @@ function openSettings() {
     el('h4', { text: 'ИИ-помощник' }),
     row('Подключение', aiReady() ? `${aiCurrent().def.label} · ${aiCurrent().model}` : 'Не подключён', el('button', { class: 'btn', type: 'button', html: icon('key') + '<span>Настройки ИИ…</span>', onclick: () => aiSettingsDialog() })),
     el('h4', { text: 'Данные' }),
+    row('История версий', 'Прежний текст файлов при каждом сохранении остаётся в этом браузере', el('div', { class: 'set-checks' }, chk('history', 'Запоминать версии'), el('button', { class: 'btn', type: 'button', text: 'Очистить историю', onclick: async () => { if (await confirmDialog('История версий', 'Удалить все сохранённые версии файлов? Сами файлы не изменятся.', { okLabel: 'Удалить', danger: true })) { await histClear(); toast('История очищена', 'ok', 1500); } } }))),
     row('Сброс', 'Настройки вернутся к исходным. Проекты, ключи и черновики не затрагиваются.', el('button', { class: 'btn btn-danger', type: 'button', text: 'Сбросить настройки', onclick: async () => {
       if (!(await confirmDialog('Сбросить настройки', 'Вернуть все настройки к исходным значениям?', { okLabel: 'Сбросить', danger: true }))) return;
       settings = Object.assign({}, DEFAULT_SETTINGS, { ver: SETTINGS_VER }); saveSettings(); keysRebuild(); applyTheme(settings.theme); renderToolbar(); applyEditorOptions(); applyLayout();
       closeMenus(); $$('.modal-back').forEach(m => m.remove()); openSettings();
     } })),
   );
+  // поиск по настройкам: разделы без подходящих строк скрываются
+  const find = el('input', { class: 'cp-input', type: 'search', placeholder: 'Найти настройку', spellcheck: 'false' });
+  find.addEventListener('input', () => {
+    const q = find.value.trim().toLowerCase(); let head = null, whole = false;
+    for (const n of box.children) {
+      if (n.tagName === 'H4') { head = n; whole = !!q && n.textContent.toLowerCase().includes(q); n.hidden = !!q && !whole; continue; }
+      if (!n.classList.contains('set-row')) continue;
+      const ok = !q || whole || (n.textContent + ' ' + $$('option', n).map(o => o.textContent).join(' ')).toLowerCase().includes(q);
+      n.hidden = !ok; if (ok && head) head.hidden = false;
+    }
+  });
+  box.prepend(el('div', { class: 'set-find' }, find));
   openModal({ title: 'Настройки', width: 720, body: box, autofocus: false, buttons: [{ label: 'Готово', primary: true, value: null }] });
 }
 
@@ -72,9 +86,10 @@ function openShortcuts() {
   const groups = [
     ['Файлы и проекты', [['Новый файл', 'Alt+N'], ['Новый файл в проекте', 'Alt+Shift+N'], ['Открыть файл', 'Ctrl+O'], ['Открыть папку', 'Ctrl+Alt+O'], ['Сохранить', 'Ctrl+S'], ['Сохранить как', 'Ctrl+Shift+S'], ['Сохранить все', 'Ctrl+Alt+S'], ['Закрыть вкладку', 'Alt+W'], ['Вернуть закрытую', 'Alt+Shift+T'], ['Следующая / предыдущая вкладка', 'Alt+PgDn / Alt+PgUp'], ['Перейти к файлу', 'Ctrl+P']]],
     ['Правка', [['Форматировать', 'Shift+Alt+F'], ['Копировать для VBE', 'Ctrl+Alt+C'], ['Закомментировать', npp ? 'Ctrl+/ / Ctrl+Q' : 'Ctrl+/'], ['Дублировать строку', keyLabel('dupLine')], ['Удалить строку', 'Ctrl+Shift+K'], ['Переместить строку', npp ? 'Alt+↑↓ / Ctrl+Shift+↑↓' : 'Alt+↑ / Alt+↓'], npp ? ['Соединить строки', 'Ctrl+J'] : null, npp ? ['Нижний / ВЕРХНИЙ регистр', 'Ctrl+U / Ctrl+Shift+U'] : null, ['Редактор столбцов', 'Alt+C'], ['Выделить прямоугольник', 'Shift+Alt+мышь'], ['Несколько курсоров', 'Alt+клик'], ['Следующее такое же слово', keyLabel('addNextOcc')], ['Выделить все вхождения', 'Ctrl+Shift+L'], ['Подсказки', 'Ctrl+Пробел']].filter(Boolean)],
-    ['Поиск и переходы', [['Найти / заменить', 'Ctrl+F / Ctrl+H'], ['Далее / ранее', 'F3 / Shift+F3'], ['Найти / заменить в файлах', 'Ctrl+Shift+F / Ctrl+Shift+H'], ['Перейти к строке', 'Ctrl+G'], ['К процедуре / заголовку', 'Ctrl+Shift+O'], ['Закладка', 'Ctrl+F2'], ['Следующая / предыдущая закладка', 'F2 / Shift+F2'], ['Любая команда', 'F1'], ['Свернуть / развернуть блок', 'Ctrl+Shift+[ / ]']]],
+    ['Поиск и переходы', [['Найти / заменить', 'Ctrl+F / Ctrl+H'], ['Далее / ранее', 'F3 / Shift+F3'], ['Найти всё в файле', 'Alt+F3'], ['Найти всё во всех открытых', 'Alt+Shift+F3'], ['Найти / заменить в файлах', 'Ctrl+Shift+F / Ctrl+Shift+H'], ['Перейти к строке', 'Ctrl+G'], ['К процедуре / заголовку', 'Ctrl+Shift+O'], ['Закладка', 'Ctrl+F2'], ['Следующая / предыдущая закладка', 'F2 / Shift+F2'], ['Любая команда', 'F1'], ['Свернуть / развернуть блок', 'Ctrl+Shift+[ / ]']]],
     ['Вид и макросы', [['Проект и файлы', 'Ctrl+B'], ['Структура', 'Ctrl+Alt+B'], ['Перенос строк', 'Alt+Z'], ['Масштаб', 'Ctrl+= / Ctrl+−'], ['Режим Markdown/HTML', 'Ctrl+Shift+V'], ['Без отвлечений', 'Shift+F11'], ['Записать макрос', 'Alt+Shift+R'], ['Повторить макрос', 'Alt+Shift+P'], ['Настройки', 'Ctrl+,']]],
     ['Веб-разработка', [['Обновить просмотр', 'Ctrl+Enter'], ['Выполнить JavaScript', 'Ctrl+Enter (в .js)'], ['Консоль', 'Ctrl+`'], ['Emmet: шаблон страницы', '! + Tab'], ['Emmet: разметка', 'ul>li*3 + Tab']]],
+    ['Как в Notepad++', [['Режим замены символов', 'Insert'], ['История буфера обмена', 'Alt+Shift+V'], ['Следующая / прошлая правка', 'Alt+F5 / Alt+Shift+F5'], ['Скрыть строки', 'Alt+Shift+H'], ['Печать', 'Ctrl+Alt+P']]],
     ['GitHub', [['Панель изменений', 'Ctrl+Shift+G'], ['Отправить из поля сообщения', 'Ctrl+Enter']]],
     ['ИИ-помощник', [['Открыть чат', 'Ctrl+L'], ['Изменить выделенное с ИИ', 'Ctrl+I'], ['Отправить сообщение', 'Enter'], ['Новая строка в сообщении', 'Shift+Enter'], ['Остановить ответ', 'Esc']]],
   ];
@@ -84,7 +99,7 @@ function openShortcuts() {
     for (const [l, k] of rows) g.append(el('div', { class: 'sc-row' }, el('span', { text: l }), el('span', { class: 'sc-keys' }, ...kbd(k).split(' / ').flatMap((x, i) => [i ? ' / ' : null, el('kbd', { text: x })]))));
     box.append(g);
   }
-  openModal({ title: 'Горячие клавиши', width: 780, body: box, buttons: [{ label: 'Закрыть', primary: true, value: null }] });
+  openModal({ title: 'Горячие клавиши', width: 780, body: box, buttons: [{ label: 'Настроить…', icon: 'keyboard', onClick: () => { setTimeout(() => runCmd('keysEdit'), 0); return null; } }, { spacer: true }, { label: 'Закрыть', primary: true, value: null }] });
 }
 
 /* ---------- О программе ---------- */
@@ -104,7 +119,7 @@ function openAbout() {
 
 /* ---------- Недавние проекты ---------- */
 function recentRow(r, onOpen, onRemove) {
-  const row = el('div', { class: 'recent-row', title: r.kind === 'browser' ? 'Проект хранится в этом браузере' : 'Папка на компьютере' },
+  const row = el('div', { class: 'recent-row', tabindex: '0', role: 'button', onkeydown: uiRowKey, title: r.kind === 'browser' ? 'Проект хранится в этом браузере' : 'Папка на компьютере' },
     el('span', { class: 'ol-ic', html: icon(r.kind === 'browser' ? 'app-window' : 'folder') }),
     el('span', { class: 'recent-name', text: r.name }),
     el('span', { class: 'recent-kind' + (r.kind === 'browser' ? ' browser' : ''), text: r.kind === 'browser' ? 'в браузере' : 'на диске' }),
