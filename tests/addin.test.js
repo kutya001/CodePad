@@ -325,3 +325,23 @@ test('Надстройка: удаление процедуры, имя из п�
   eq(['Посчитать НДС', '1С отчёт', 'Next', 'ө'].map(C.vbaNameFrom), ['ПосчитатьНДС', 'Кн1СОтчёт', 'NextКн', '']);
   assert.equal(C.vbaFreeName(G, 'Calc'), 'Calc2');
 });
+
+test('Переименование: #If с двумя заголовками, книга в строке, интерфейсы, занятые имена', () => {
+  const src = (...m) => ({ modules: m.map((t, i) => ({ path: `Макросы/M${i}.bas`, name: 'M' + i, kind: 'bas', text: `Attribute VB_Name = "M${i}"\n${t}` })), ribbons: [], parts: [] });
+  const run = (s, id, name) => { const G = C.vbaLinks(s), n = G.nodes.get(id); return [...C.vbaRename(G, s, n, name).values()].join('\n'); };
+  const two = src('#If VBA7 Then\nFunction Cb(h As LongPtr)\n#Else\nFunction Cb(h As Long)\n#End If\n Cb = 1\nEnd Function\nSub Beta()\nEnd Sub\nSub T()\n Beta\nEnd Sub');
+  assert.match(run(two, 'p:m0.beta', 'GammaLong'), /Sub GammaLong\(\)[\s\S]*\n GammaLong\n/);
+  assert.match(run(two, 'p:m0.cb', 'Callback'), /Function Callback\(h As LongPtr\)[\s\S]*Function Callback\(h As Long\)/);
+  const book = src('Sub Beta()\nEnd Sub\nSub T()\n Application.Run "\'" & ThisWorkbook.Name & "\'!Beta"\n x.OnAction = "A.xlam!Beta"\n x.OnAction = "\'Beta 5\'"\nEnd Sub');
+  const out = run(book, 'p:m0.beta', 'Gamma');
+  assert.ok(out.includes('"\'!Gamma"') && out.includes('"A.xlam!Gamma"') && out.includes('"\'Gamma 5\'"'), out);
+  assert.throws(() => run(src('Sub Beta()\nEnd Sub', 'Sub T()\n x = Format(1, "0")\nEnd Sub'), 'p:m0.beta', 'Format'), /занято/);
+});
+
+test('Лента: кнопка угла остаётся последней и единственной', () => {
+  const x = '<customUI xmlns="http://schemas.microsoft.com/office/2009/07/customui"><ribbon><tabs><tab id="t"><group id="g"><button id="a"/><button id="b"/><dialogBoxLauncher><button id="d"/></dialogBoxLauncher></group></tab></tabs></ribbon></customUI>';
+  const g = [0, 0, 0, 0], m = C.ribMove(x, [...g, 0], g, 3);
+  assert.ok(m.text.indexOf('id="a"') < m.text.indexOf('dialogBoxLauncher') && m.text.indexOf('id="b"') < m.text.indexOf('id="a"'));
+  assert.ok(!C.ribRemove(x, [...g, 2, 0]).includes('dialogBoxLauncher'));
+  assert.throws(() => C.ribCopy(x, [...g, 2, 0]), /только одна/);
+});

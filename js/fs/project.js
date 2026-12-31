@@ -155,9 +155,13 @@ async function openProject(handle, { restore = true, quiet = false } = {}) {
 }
 async function closeProject() {
   if (!state.project) return true;
-  saveSessionSoon.flush(); aiSaveChat.flush();
+  if (git.busy) { toast('Дождитесь окончания работы с GitHub', 'warn', 3000); return false; }
+  while (adn.hold.size) await Promise.allSettled([...adn.hold]); // идёт запись надстройки: она относится к этому проекту
+  if (!state.project) return true;
+  saveSessionSoon.flush(); aiChatSettle();
   const pid = state.project.id;
-  for (const t of state.tabs.filter(t => t.projectId === pid)) if (!(await closeTab(t))) return false;
+  state.closing = true; // пока закрываются вкладки, сеанс проекта не переписываем
+  try { for (const t of state.tabs.filter(t => t.projectId === pid)) if (!(await closeTab(t))) return false; } finally { state.closing = false; }
   for (const url of imgUrlCache.values()) URL.revokeObjectURL(url);
   imgUrlCache.clear();
   state.project = null; state.fileIndex = null; state.sqlNames = null; state.webPage = null;
@@ -178,13 +182,13 @@ async function autoReopenProject() {
 }
 
 /* ---------- Обход файлов ---------- */
-async function* walkFiles(rootHandle, limit = 50000, { skipIgnored = true } = {}) {
+async function* walkFiles(rootHandle, limit = 50000, { skipIgnored = true, strict = false } = {}) {
   const stack = [{ h: rootHandle, p: '' }];
   let count = 0;
   while (stack.length) {
     const { h, p } = stack.shift();
     const entries = [];
-    try { for await (const [name, ch] of h.entries()) entries.push([name, ch]); } catch { continue; }
+    try { for await (const [name, ch] of h.entries()) entries.push([name, ch]); } catch (e) { if (strict) throw new Error(`Не удалось прочитать папку «${p || rootHandle.name}»: ${e.message}`); continue; }
     entries.sort((a, b) => a[0].localeCompare(b[0], 'ru', { numeric: true }));
     for (const [name, ch] of entries) {
       const path = p ? p + '/' + name : name;

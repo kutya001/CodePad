@@ -63,9 +63,15 @@ function aiChatFresh() {
   ai.messages = [];
   ai.sessionStart = Date.now();
 }
+/** Чат закрывают посреди ответа: сохранить то, что уже пришло */
+function aiChatSettle() {
+  const last = ai.messages[ai.messages.length - 1];
+  if (last && last.pending) { last.pending = false; last.stopped = true; aiSaveChat(); }
+  aiSaveChat.flush();
+}
 async function aiChatOpen(id) {
   if (ai.busy) aiStop();
-  aiSaveChat.flush();
+  aiChatSettle();
   let data = null, file = null;
   if (aiInProject()) {
     file = CHAT_DIR + '/' + id + '.json';
@@ -150,7 +156,7 @@ async function aiChatPersist() {
 }
 function aiNewChat() {
   if (ai.busy) aiStop();
-  aiSaveChat.flush();
+  aiChatSettle();
   aiChatFresh();
   LS.set('aiCurChat:' + aiChatSlot(), null);
   aiRenderMessages(); aiRenderBar();
@@ -233,7 +239,7 @@ async function aiChatsDialog() {
 async function aiSetMode(mode, { quiet = false } = {}) {
   if (mode === ai.mode) return;
   if (ai.busy) aiStop();
-  aiSaveChat.flush();
+  aiChatSettle();
   ai.mode = mode; LS.set('aiMode', mode);
   $('#paneAi .ai') && $('#paneAi .ai').classList.toggle('chat-mode', mode === 'chat');
   const input = $('#aiInput'); if (input) input.placeholder = mode === 'chat' ? 'Напишите сообщение…' : 'Спросите или опишите задачу…';

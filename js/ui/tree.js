@@ -256,6 +256,7 @@ async function nodeRename(node) {
     }
     await loadChildren(parent); state.fileIndex = null;
     const newPath = joinPath(parent.path, name);
+    histMove(state.project.id, oldPath, newPath);
     for (const t of state.tabs) {
       if (t.projectId !== state.project.id || !t.path) continue;
       if (t.path === oldPath || t.path.startsWith(oldPath + '/')) {
@@ -264,7 +265,7 @@ async function nodeRename(node) {
         try { t.handle = await resolveFileHandle(np); } catch { }
         t.path = np;
         if (t.path === newPath && node.kind === 'file') { t.name = name; setTabLanguage(t); }
-        IDB.del(oldKey);
+        IDB.del(oldKey); if (isDirty(t)) saveDraft(t);
       }
     }
     if (state.webPage && (state.webPage === oldPath || state.webPage.startsWith(oldPath + '/'))) state.webPage = newPath + state.webPage.slice(oldPath.length);
@@ -281,9 +282,23 @@ async function nodeDelete(node) {
     `«${node.name}» будет удалён${isDir ? ' вместе со всем содержимым' : ''} ${where} безвозвратно. Продолжить?`, { okLabel: 'Удалить', danger: true });
   if (!ok) return;
   try {
+    await node.parent.handle.removeEntry(node.name, { recursive: isDir }); // сначала файл: если он занят, вкладка с правками останется
     for (const t of state.tabs.slice()) if (t.projectId === state.project.id && t.path && (t.path === node.path || t.path.startsWith(node.path + '/'))) await closeTab(t, { force: true });
-    await node.parent.handle.removeEntry(node.name, { recursive: isDir });
     await loadChildren(node.parent); state.fileIndex = null; renderTree(); adkFiles();
     toast('Удалено: ' + node.name, 'ok', 1400);
   } catch (e) { toast('Не удалось удалить: ' + e.message, 'error'); }
+}
+
+/** Дерево с клавиатуры: стрелки, Enter, F2, Del, клавиша меню */
+function treeKeys() {
+  const rowOf = p => $$('#tree .tree-row').find(x => x.dataset.path === p);
+  $('#tree').addEventListener('keydown', e => {
+    const rows = $$('#tree .tree-row'), i = rows.indexOf(document.activeElement), r = rows[i], n = r && findNodeByPath(r.dataset.path), d = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+    if (d) { e.preventDefault(); const x = rows[clamp(i + d, 0, rows.length - 1)]; if (x) x.focus(); return; }
+    if (!n) return;
+    if (e.key === 'Enter' || n.kind === 'directory' && e.key === (n.expanded ? 'ArrowLeft' : 'ArrowRight')) { e.preventDefault(); Promise.resolve(onTreeClick(n)).then(() => { const x = rowOf(n.path); if (x && n.kind === 'directory') x.focus(); }); }
+    else if (e.key === 'F2') { e.preventDefault(); e.stopPropagation(); nodeRename(n); }
+    else if (e.key === 'Delete') { e.preventDefault(); nodeDelete(n); }
+    else if (e.key === 'ContextMenu' || e.shiftKey && e.key === 'F10') { e.preventDefault(); const b = r.getBoundingClientRect(); treeContextMenu(n, b.left + 20, b.bottom); }
+  });
 }

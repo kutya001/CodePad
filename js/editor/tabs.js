@@ -11,7 +11,8 @@ function findTabByModel(model) { return state.tabs.find(t => t.model === model) 
 function hashStr(s) { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36) + ':' + s.length; }
 /** Файл открыт без постоянного доступа (телефон, Firefox): вернуться к нему браузер не даст, поэтому храним и содержимое */
 const tabIsPlain = t => !t.untitled && !t.handle && !t.projectId;
-function draftKey(tab) { return tab.untitled ? 'draft:u:' + tab.id : tabIsPlain(tab) ? 'draft:p:' + tab.id : 'draft:' + (tab.projectId || 'x') + ':' + (tab.path || tab.name); }
+/** Черновик отдельного файла — по номеру файла (recentTouch), а не по имени: в разных папках бывают одинаковые имена */
+function draftKey(tab) { return tab.untitled ? 'draft:u:' + tab.id : tabIsPlain(tab) ? 'draft:p:' + tab.id : tab.projectId ? 'draft:' + tab.projectId + ':' + (tab.path || tab.name) : 'draft:l:' + (tab.fileId || tab.id); }
 const normEol = s => s.replace(/\r\n?/g, '\n');
 function defaultViewMode(type) {
   if (type === 'md') return settings.mdMode;
@@ -73,7 +74,17 @@ function tabFixVbaEncoding(tab) {
   toast(`«${tab.name}» на диске в ${ENC_SHORT[was]} — при импорте в VBE будут «кракозябры». Сохраните файл (${kbd('Ctrl+S')}): он запишется в ${ENC_SHORT[to]}`, 'warn', 8000);
 }
 
+const tabOpening = new Map();
+/** Открыть файл. Два быстрых щелчка по одному файлу дают одну вкладку */
 async function openFileHandle(handle, o = {}) {
+  if (!o.path || !state.project) return tabOpenHandle(handle, o);
+  const key = state.project.id + ':' + o.path;
+  if (tabOpening.has(key)) { const t = await tabOpening.get(key); if (t && o.activate !== false) activateTab(t); return t; }
+  const p = tabOpenHandle(handle, o).finally(() => tabOpening.delete(key));
+  tabOpening.set(key, p);
+  return p;
+}
+async function tabOpenHandle(handle, o = {}) {
   const pid = o.path ? (state.project ? state.project.id : null) : null;
   for (const t of state.tabs) {
     let same = false;
@@ -99,11 +110,18 @@ async function openFileHandle(handle, o = {}) {
   const text = decodeBytes(bytes, enc);
   const eol = detectEol(text) || fileDefaults(typeFor(file.name)).eol;
   const tab = createTab({ name: file.name, text, handle, path: o.path || null, projectId: pid, encoding: enc, eol, lastModified: file.lastModified, rawBytes: bytes });
-  const draft = await IDB.get(draftKey(tab));
+  if (o.fileId) tab.fileId = o.fileId;
+  await recentTouch(tab);
+  let draft = await IDB.get(draftKey(tab));
+  if (!draft && !pid) { // черновики прежних версий хранились по имени: берём, только если он от этого текста
+    const old = await IDB.get('draft:x:' + tab.name);
+    if (old && old.base === hashStr(normEol(tab.savedText))) { draft = old; IDB.del('draft:x:' + tab.name); }
+  }
   if (draft && typeof draft.text === 'string' && normEol(draft.text) !== normEol(tab.savedText)) {
     tab.model.pushEditOperations([], [{ range: tab.model.getFullModelRange(), text: draft.text }], () => null);
     if (draft.encoding) tab.encoding = draft.encoding;
     const changed = draft.base && draft.base !== hashStr(normEol(tab.savedText));
+    if (changed) tab.externalChange = { bytes, lastModified: file.lastModified }; // автосохранение не затрёт, спросим
     toast(changed
       ? `«${tab.name}»: восстановлен черновик, но файл тоже менялся — проверьте через «Сравнить с сохранённым»`
       : `«${tab.name}»: восстановлены несохранённые изменения`, changed ? 'warn' : 'info', 5000);
@@ -154,6 +172,7 @@ function newUntitled(type, text) {
   const d = fileDefaults(type);
   const init = text != null ? text : type === 'vba' ? 'Attribute VB_Name = "Module1"\nOption Explicit\n\n' : type === 'html' ? initialContentFor('page.html') : '';
   const t = createTab({ name, text: init, untitled: true, encoding: d.encoding, eol: d.eol });
+  if (text) { t.savedAlt = -1; t._wasDirty = true; draftTimers.set(t.id, setTimeout(() => saveDraft(t), 0)); } // готовый текст ещё нигде не сохранён
   activateTab(t);
   if (text == null && type === 'vba') editor.setPosition({ lineNumber: 4, column: 1 });
   if (text == null && type === 'html') editor.setPosition({ lineNumber: 9, column: 5 });
@@ -238,11 +257,11 @@ function draftsFlush() {
 }
 async function saveDraft(tab) {
   draftTimers.delete(tab.id);
-  if (!state.tabs.includes(tab)) return;
+  if (!state.tabs.includes(tab) || tab.tour) return;
   if (!isDirty(tab)) { await IDB.del(draftKey(tab)); return; }
   const text = tab.model.getValue();
   if (text.length > 5 * 1024 * 1024) return;
-  await IDB.set(draftKey(tab), { text, base: hashStr(normEol(tab.savedText)), time: Date.now(), name: tab.name, encoding: tab.encoding, eol: tab.eol });
+  await IDB.set(draftKey(tab), { v: 2, text, base: hashStr(normEol(tab.savedText)), time: Date.now(), name: tab.name, encoding: tab.encoding, eol: tab.eol });
   if (tab.untitled) saveSessionSoon();
 }
 
@@ -386,7 +405,12 @@ async function saveTab(tab, { as = false, quiet = false } = {}) {
     if (/^Attribute\s+VB_Name\s*=\s*"Module1"\s*$/i.test(first))
       m.pushEditOperations([], [{ range: new monaco.Range(1, 1, 1, first.length + 1), text: `Attribute VB_Name = "${stemOf(handle.name)}"` }], () => null);
   }
-  const text = tab.model.getValue();
+  if (!isNew && tab.lastModified) {
+    if (!tab.externalChange) await checkExternal(tab);
+    if (quiet && (tab.externalChange || tab.deleted)) return false;
+    if (tab.externalChange && !(await confirmDialog('Файл изменён другой программой', `«${tab.name}» изменился на диске. Записать вашу версию поверх?`, { okLabel: 'Записать', danger: true }))) return false;
+  }
+  const text = tab.model.getValue(), alt = tab.model.getAlternativeVersionId(); // пока идёт запись, могут печатать дальше
   const bad = unencodableChars(text, tab.encoding);
   if (bad.length) {
     if (quiet) { setStatusFlash(`Автосохранение пропущено: в тексте есть символы вне ${ENC_SHORT[tab.encoding]}`, 'warn'); return false; }
@@ -407,9 +431,11 @@ async function saveTab(tab, { as = false, quiet = false } = {}) {
     if (projPath !== undefined) { tab.path = projPath; tab.projectId = state.project.id; }
     else if (state.project && !state.project.handle.isVirtual) { try { const rel = await state.project.handle.resolve(handle); if (rel) { tab.path = rel.join('/'); tab.projectId = state.project.id; } } catch { } }
     if (wasUntitled) IDB.del('draft:u:' + tab.id);
+    tab.fileId = null; await recentTouch(tab);
   }
   try { tab.lastModified = (await handle.getFile()).lastModified; } catch { }
-  markSaved(tab, text, bytes);
+  if (!state.tabs.includes(tab)) return true; // вкладку закрыли, пока шла запись
+  markSaved(tab, text, bytes, alt);
   if (oldKey !== draftKey(tab)) { IDB.del(oldKey); IDB.del('plain:' + tab.id); }
   if (isNew && tab.path) await treeAfterWrite(tab.path);
   if (tab.type === 'sql' && state.project) indexProjectSqlSoon();
@@ -419,13 +445,17 @@ async function saveTab(tab, { as = false, quiet = false } = {}) {
   saveSessionSoon();
   return true;
 }
-function markSaved(tab, text, bytes) {
-  tab.savedAlt = tab.model.getAlternativeVersionId();
-  tab.savedText = text; tab.savedLines = null; tab.metaDirty = false; tab._wasDirty = false;
+function markSaved(tab, text, bytes, alt = tab.model.getAlternativeVersionId()) {
+  if (bytes && tail.tab !== tab) histAdd(tab, tab.savedText, text);
+  tab.savedAlt = alt;
+  tab.savedText = text; tab.savedLines = null; tab.metaDirty = false; tab._wasDirty = isDirty(tab);
   if (bytes) tab.rawBytes = bytes;
   tab.externalChange = null; tab.deleted = false;
-  clearTimeout(draftTimers.get(tab.id));
-  IDB.del(draftKey(tab));
+  clearTimeout(draftTimers.get(tab.id)); draftTimers.delete(tab.id);
+  if (isDirty(tab)) {
+    saveDraft(tab);
+    if (settings.autosave === 'delay' && tab.handle) { clearTimeout(tab._autoT); tab._autoT = setTimeout(() => { if (isDirty(tab)) saveTab(tab, { quiet: true }); }, 1500); }
+  } else IDB.del(draftKey(tab));
   renderTabs(); renderTreeMarks(); updateStatus(); updateTitle();
   if (tab === state.active) { updateDirtyDiff(tab); hideNotice(); }
   if (git.link && tab.projectId && state.project && tab.projectId === state.project.id) gitStatusSoon();
@@ -448,11 +478,12 @@ async function closeTab(tab, { force = false } = {}) {
     if (r === 'save' && !(await saveTab(tab))) return false;
   }
   const idx = state.tabs.indexOf(tab);
+  if (idx < 0) return true; // уже закрыта, пока ждали ответа или записи
   if (!tabIsBlank(tab) && !tab.tour) {
     state.closed.push(Object.assign({ name: tab.name, path: tab.path, projectId: tab.projectId, handle: tab.handle, lang: tab.lang, encoding: tab.encoding, eol: tab.eol, text: tab.untitled || !tab.handle ? tab.model.getValue() : null }, tabPlace(tab)));
     if (state.closed.length > 20) state.closed.shift();
   }
-  sideOnClose(tab);
+  sideOnClose(tab); diffOnClose(tab);
   IDB.del('plain:' + tab.id);
   state.tabs.splice(idx, 1);
   clearTimeout(draftTimers.get(tab.id));
@@ -489,7 +520,7 @@ async function restoreLoose() {
     let target = null;
     for (const x of items) {
       if (!x.handle || !(await ensurePermission(x.handle, 'readwrite', ask).catch(() => false))) { wait.push(x); continue; }
-      const tab = await openFileHandle(x.handle, { activate: false });
+      const tab = await openFileHandle(x.handle, { activate: false, fileId: x.fileId });
       if (!tab) continue;
       tabRestorePlace(tab, x);
       if (x.active || !target) target = tab;
@@ -518,11 +549,11 @@ function sessionData() {
   return { tabs, active: state.active && state.active.path, expanded: expandedPaths(), webPage: state.webPage };
 }
 const saveSessionSoon = debounce(async () => {
-  if (state.project) await updateRecentSession(state.project.id, sessionData());
+  if (state.project && !state.closing) await updateRecentSession(state.project.id, sessionData());
   for (const t of state.tabs) if (tabIsPlain(t) && t._plain !== t.savedText && t.savedText.length < 5 * 1024 * 1024) { await IDB.set('plain:' + t.id, { text: t.savedText }); t._plain = t.savedText; }
   await IDB.set('untitled', state.tabs.filter(t => (t.untitled || tabIsPlain(t)) && !t.tour).map(t => ({ id: t.id, plain: tabIsPlain(t), name: t.name, encoding: t.encoding, eol: t.eol, viewMode: t.viewMode, lang: t.lang, langFixed: t.langFixed, pinned: t.pinned })));
   if (!state.looseWait) return; // прошлый список ещё не прочитан (restoreLoose) — не затираем
-  const open = state.tabs.filter(t => t.handle && !t.projectId && !t.handle.isVirtual).map(t => Object.assign({ handle: t.handle, name: t.name, active: t === state.active }, tabPlace(t)));
+  const open = state.tabs.filter(t => t.handle && !t.projectId && !t.handle.isVirtual).map(t => Object.assign({ handle: t.handle, name: t.name, fileId: t.fileId, active: t === state.active }, tabPlace(t)));
   const wait = [];
   for (const x of state.looseWait) { let same = false; for (const o of open) if (o.name === x.name && await o.handle.isSameEntry(x.handle).catch(() => false)) same = true; if (!same) wait.push(x); }
   await IDB.set('looseFiles', [...open, ...wait]);
@@ -543,7 +574,9 @@ async function restoreSession(s) {
   if (target) activateTab(target);
 }
 async function restoreUntitled() {
-  const list = (await IDB.get('untitled')) || [];
+  const list = (await IDB.get('untitled')) || [], known = new Set(list.map(u => 'draft:u:' + u.id));
+  // новые файлы другого окна CodePad: в списке их нет, а черновик есть
+  for (const [k, d] of await IDB.entries('draft:u:').catch(() => [])) if (d && d.v === 2 && d.text && !known.has(k)) list.push({ id: k.slice(8), name: d.name, encoding: d.encoding, eol: d.eol });
   let last = null;
   for (const u of list) {
     const d = await IDB.get((u.plain ? 'draft:p:' : 'draft:u:') + u.id), p = u.plain ? await IDB.get('plain:' + u.id) : null;

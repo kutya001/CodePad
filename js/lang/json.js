@@ -209,7 +209,7 @@ function jsonRepair(src) {
     if (c === '/' && src[i + 1] === '*') { const e = src.indexOf('*/', i + 2); i = e < 0 ? n : e + 2; continue; }
     if (c === '#' && (i === 0 || src[i - 1] === '\n')) { while (i < n && src[i] !== '\n') i++; continue; }
     if (c === '{' || c === '[') { stack.push(c); out += c; i++; continue; }
-    if (c === '}' || c === ']') { out = out.replace(/,(\s*)$/, '$1'); stack.pop(); out += c; i++; continue; }
+    if (c === '}' || c === ']') { stack.pop(); out += c; i++; continue; }
     if (/[A-Za-z_$Ѐ-ӿ]/.test(c)) {
       let j = i; while (j < n && /[\w$Ѐ-ӿ-]/.test(src[j])) j++;
       const w = src.slice(i, j);
@@ -224,7 +224,7 @@ function jsonRepair(src) {
   }
   // пропущенные запятые между значениями на разных строках
   out = out.replace(/(["\d\]}]|true|false|null)(\s*\n\s*)(?=["{\[\d-]|true|false|null)/g, '$1,$2');
-  out = out.replace(/,(\s*[}\]])/g, '$1');
+  out = out.replace(/"(?:[^"\\]|\\.)*"|,(\s*[}\]])/g, (m, t) => t === undefined ? m : t);
   return out;
 }
 

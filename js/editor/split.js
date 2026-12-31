@@ -20,7 +20,7 @@ function sideOpen(tab) {
     editor.onDidFocusEditorWidget(() => { side.focused = false; });
   }
   side.tab = tab;
-  side.ed.setModel(tab.model);
+  side.ed.setModel(tab.model); side.ed.updateOptions({ readOnly: !!tab.readOnly });
   sideRender();
   applyViewLayout();
   side.ed.focus();

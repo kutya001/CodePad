@@ -176,16 +176,17 @@ async function ghPublishDialog() {
   if (!res) return;
   if (!(await ghSaveDirty())) return;
   const pr = progressDialog('Публикация на GitHub');
+  git.busy = true;
   try {
     const r = await ghPublish(Object.assign(res, { onStep: pr.set }));
-    pr.close();
+    git.busy = false; pr.close();
     await gitRefresh();
     const links = el('div', { class: 'modal-text' },
       el('div', null, 'Репозиторий: ', el('a', { href: r.url, target: '_blank', rel: 'noopener', text: r.url })),
       r.pagesUrl ? el('div', { style: { marginTop: '8px' } }, 'Сайт: ', el('a', { href: r.pagesUrl, target: '_blank', rel: 'noopener', text: r.pagesUrl }), el('div', { class: 'field-hint', text: 'Первая сборка сайта занимает 1–2 минуты.' })) : null,
       r.pagesError ? el('div', { class: 'field-err', style: { marginTop: '8px' }, text: 'Сайт не включился: ' + r.pagesError }) : null);
     openModal({ title: 'Проект опубликован', width: 520, body: links, buttons: [{ label: 'Готово', primary: true, value: null }] });
-  } catch (e) { pr.close(); toast(e.message, 'error', 8000); await gitRefresh(); }
+  } catch (e) { git.busy = false; pr.close(); toast(e.message, 'error', 8000); await gitRefresh(); }
 }
 
 /* ---------- Отправить / получить ---------- */

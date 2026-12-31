@@ -17,7 +17,7 @@ function adkStatus() {
 }
 function adkMoreMenu(e) {
   const r = e.currentTarget.getBoundingClientRect(), n = adkNode(), R = adkR();
-  showMenu([mi('addinDownload', { icon: 'download', label: 'Сохранить копию как…', disabled: !adnIs() }), mi('addinRefresh', { icon: 'refresh', label: 'Забрать правки из Excel', disabled: !adnIs() }), mi('addinBuild', { icon: 'package', label: 'Что изменилось…', disabled: !adnIs() }), SEP,
+  showMenu([mi('addinDownload', { icon: 'download', label: 'Сохранить как…', disabled: !adnIs() }), mi('addinRefresh', { icon: 'refresh', label: 'Забрать правки из Excel', disabled: !adnIs() }), mi('addinBuild', { icon: 'package', label: 'Что изменилось…', disabled: !adnIs() }), SEP,
     { label: 'Связи: вся схема', icon: 'network', run: () => adnShow(n && n.nodeId && adk.view === 'ribbon' ? { sel: n.nodeId } : { tab: 'map' }) },
     R ? { label: 'XML ленты', icon: 'code', run: () => adkCode(R.path, n && R.root ? R.text.slice(0, n.at).split('\n').length : 1, true) } : null,
     { label: 'Все файлы проекта', icon: 'folder', checked: settings.sidebar, run: () => { settings.sidebar = !settings.sidebar; applyLayout(); } }, mi('addinReport', { icon: 'file' })].filter(Boolean), { x: r.right - 230, y: r.bottom + 4, title: 'Надстройка' });
@@ -146,6 +146,7 @@ const adkUsers = id => [...new Set((adn.G.inc.get(id) || []).map(e => adn.G.node
 async function adkDropProc(id) {
   await adnSoft(); const n = adn.G.nodes.get(id), who = n ? adkUsers(id) : []; if (!n) return;
   if (who.length && !(await confirmDialog('Удалить макрос', `«${n.name}» используют: ${who.slice(0, 6).join(', ')}${who.length > 6 ? ` и ещё ${who.length - 6}` : ''}. Без него они перестанут работать. Удалить?`, { okLabel: 'Удалить', danger: true }))) return;
+  if (n.spans.some(s => s[1] == null)) { toast('Процедура объявлена в ветках #If или не закрыта — удалите её вручную', 'warn', 5000); await adkCode(n.path, n.line, true); return; }
   const t = await adkCode(n.path, n.line); if (!t) return;
   const was = t.model.getValue(); adkReplace(t.model, was, vbaDropProc(was, n)); await adkRefresh();
   toast(`Удалено: ${n.name}. Вернуть — ${kbd('Ctrl+Z')} в коде`, 'info', 3000);
@@ -173,7 +174,7 @@ function adkShowAt(p) {
 }
 /** Дописать параметры, открыть доступ, создать недостающие макросы */
 async function adkFix(list) {
-  const by = new Map(); for (const p of list) if (p.fix) { const m = adn.G.nodes.get(p.fix.to || p.fix.pub); if (m) { if (!by.has(m.path)) by.set(m.path, []); by.get(m.path).push([m, p.fix]); } }
+  const by = new Map(); for (const p of list) if (p.fix && !(p.fix.args && adkCalled(p.fix.to))) { const m = adn.G.nodes.get(p.fix.to || p.fix.pub); if (m) { if (!by.has(m.path)) by.set(m.path, []); by.get(m.path).push([m, p.fix]); } }
   for (const [path, l] of by) {
     const t = await adkCode(path, l[0][0].line); if (!t) continue;
     const was = t.model.getValue(); let s = was; for (const [m, f] of l) s = f.args ? vbaAddParams(s, m.line, f.args) : vbaMakePublic(s, m.line);
@@ -182,7 +183,7 @@ async function adkFix(list) {
   const stubs = list.filter(p => p.stub); if (stubs.length) await adnStubs(stubs);
   await adkRefresh();
   if (!adn.G.problems.some(p => p.level !== 'info')) { adk.side = ''; adkRender(); }
-  if (!stubs.length) toast('Исправлено', 'ok', 1600);
+  if (!stubs.length && by.size) toast('Исправлено', 'ok', 1600);
 }
 cmd('addinRename', 'VBA: переименовать макрос везде…', async () => {
   if (!state.project) { toast('Откройте надстройку или проект с модулями VBA', 'info'); return; }

@@ -134,6 +134,7 @@ async function runReplaceInFiles() {
   for (const x of list.filter(x => x.box.checked)) {
     try {
       if (x.tab) {
+        if (x.tab.readOnly) throw new Error('открыт только для чтения');
         x.tab.model.pushStackElement();
         x.tab.model.pushEditOperations([], [{ range: x.tab.model.getFullModelRange(), text: x.out }], () => null);
         x.tab.model.pushStackElement();
@@ -160,7 +161,7 @@ function fifGroup(f, hits, tab) {
   const list = el('div', { class: 'fif-hits' });
   for (const h of hits) {
     list.append(el('div', {
-      class: 'fif-hit', title: h.text.trim().slice(0, 300),
+      class: 'fif-hit', tabindex: '0', role: 'button', onkeydown: uiRowKey, title: h.text.trim().slice(0, 300),
       onclick: async () => {
         const t = tab && state.tabs.includes(tab) ? tab : state.project ? await openFileByPath(f.path) : null;
         if (t && t !== state.active) activateTab(t);

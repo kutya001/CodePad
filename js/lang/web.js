@@ -232,7 +232,7 @@ function cssMinify(text) {
     const c = text[i];
     if (c === '/' && text[i + 1] === '*') { const e = text.indexOf('*/', i + 2); i = e < 0 ? n : e + 2; continue; }
     if (c === '"' || c === "'") { let j = i + 1; while (j < n && text[j] !== c) { if (text[j] === '\\') j++; j++; } out += text.slice(i, j + 1); i = j + 1; continue; }
-    if (/\s/.test(c)) { while (i < n && /\s/.test(text[i])) i++; if (out && !/[{};:,>(]$/.test(out) && !/^[{};:,>)]/.test(text[i] || '')) out += ' '; continue; }
+    if (/\s/.test(c)) { while (i < n && /\s/.test(text[i])) i++; if (out && !/[{};:,>(]$/.test(out) && !/^[{};,>)]/.test(text[i] || '') && !(text[i] === ':' && !/^[^{};]*\{/.test(text.slice(i, i + 2000)))) out += ' '; continue; } // «.a :hover» — пробел значим, «color : red» — нет
     out += c; i++;
   }
   return out.replace(/;}/g, '}').trim();

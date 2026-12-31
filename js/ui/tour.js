@@ -9,7 +9,7 @@ const TOUR_MD = '# Мои заметки\n\nЩёлкните по любой с�
 /** Открыть учебный файл: он закроется сам после урока */
 function tourFile(type, text, mode) {
   const t = newUntitled(type, text);
-  t.tour = true; t.langFixed = true;
+  t.tour = true; t.langFixed = true; t.savedAlt = t.model.getAlternativeVersionId(); t._wasDirty = false;
   tour.tabs.push(t);
   if (mode) setViewMode(mode);
   return t;

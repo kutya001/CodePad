@@ -77,16 +77,22 @@ function ribInsert(text, parent, index, xml) {
   else { const e = kids[kids.length - 1].end; out = text.slice(0, e) + '\n' + own + xml + text.slice(e); }
   return { text: out, path: [...parent, index] };
 }
+/** Кнопка угла и кнопка-список неделимы: удаляем и копируем целиком */
+const ribWhole = (root, path) => { const up = path.length && ribAt(root, path.slice(0, -1)); return up && /^(dialogBoxLauncher|splitButton)$/.test(up.local) ? path.slice(0, -1) : path; };
 function ribRemove(text, path) {
+  path = ribWhole(ribRoot(text), path);
   const n = ribAt(ribRoot(text), path); if (!n || !path.length) return text;
   return text.slice(0, n.at).replace(/[ \t]*$/, '').replace(/\r?\n$/, '') + text.slice(n.end);
 }
 function ribXml(text, path) { const n = ribAt(ribRoot(text), path); return text.slice(n.at, n.end); }
 /** Перенести элемент: to — путь родителя, index — перед каким ребёнком (в нынешней нумерации) → { text, path } */
 function ribMove(text, from, to, index) {
-  const root = ribRoot(text), n = ribAt(root, from), p = ribAt(root, to);
+  const root = ribRoot(text); from = ribWhole(root, from);
+  const n = ribAt(root, from), p = ribAt(root, to);
   if (!n || !p || !ribCan(p.local, n.local)) throw new Error('Сюда этот элемент поставить нельзя');
   if (from.every((x, i) => to[i] === x)) throw new Error('Нельзя перенести элемент внутрь него самого');
+  const last = p.children.findIndex(c => c.local === 'dialogBoxLauncher'); // кнопка угла по схеме последняя
+  if (last >= 0 && n !== p.children[last]) { if (n.local === 'dialogBoxLauncher') throw new Error('Кнопка угла в группе может быть только одна'); index = Math.min(index, last); }
   let xml = ribXml(text, from);
   if (ribNoSize(p.local) && n.attrs.size) xml = ribSet(xml, [], { size: null });
   const r = ribInsert(text, to, index, xml), k = to.length, src = from.slice();
@@ -102,6 +108,8 @@ function ribFreeId(text, base, used = new Set()) {
 }
 /** Копия рядом, с новыми id → { text, path } */
 function ribCopy(text, path) {
+  path = ribWhole(ribRoot(text), path);
+  if (ribAt(ribRoot(text), path).local === 'dialogBoxLauncher') throw new Error('Кнопка угла в группе может быть только одна');
   const used = new Set();
   const xml = ribXml(text, path).replace(/(\sid\s*=\s*)(["'])([^"']*)\2/g, (m, a, q, id) => a + q + ribFreeId(text, id.replace(/\d+$/, '') || 'id', used) + q);
   return ribInsert(text, path.slice(0, -1), path[path.length - 1] + 1, xml);

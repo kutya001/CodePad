@@ -519,6 +519,7 @@ function mdParseTsv(text) {
   }
   rows[rows.length - 1].push(cur);
   const cols = rows[0].length;
+  if (rows.every(r => !r[0])) return null; // код с отступом, а не таблица
   return cols > 1 && rows.every(r => r.length === cols || r.length === 1 && !r[0]) ? rows.filter(r => r.length === cols) : null;
 }
 function mdTableFromRows(rows) {

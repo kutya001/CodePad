@@ -4,7 +4,9 @@
    обратно и обновить из файла. Формат — fs/office.js и fs/ovba.js,
    анализ — lang/vba-links.js.
    ============================================================ */
-const adn = { G: null, title: '', man: null, tab: 'links', sel: null, depth: LS.get('adnDepth', 2), q: '', open: new Set(), el: null, urls: [], forms: new Map(), images: new Map(), form: '', zoom: 1, busy: false, again: false, mobList: true, rec: null, outside: false, told: new Set() };
+const adn = { G: null, title: '', man: null, tab: 'links', sel: null, depth: LS.get('adnDepth', 2), q: '', open: new Set(), el: null, urls: [], forms: new Map(), images: new Map(), form: '', zoom: 1, busy: false, again: false, mobList: true, rec: null, outside: false, told: new Set(), hold: new Set(), rev: 0 };
+/** Работа с файлом надстройки: пока она идёт, проект не закрывается (closeProject ждёт) */
+async function adnHold(fn) { const p = fn(); adn.hold.add(p); try { return await p; } finally { adn.hold.delete(p); } }
 const ADN_UI = { ribbon: ['Лента', '--c-ai'], form: ['Формы', '--c-html'], sheet: ['Листы', '--c-md'], key: ['Клавиши', '--c-json'], event: ['События', '--c-css'] };
 const ADN_KIND = { bas: ['Модуль', '--c-vba', 'code'], cls: ['Класс', '--c-css', 'package'], frm: ['Форма', '--c-html', 'app-window'], doc: ['Книга/лист', '--c-md', 'grid'] };
 const ADN_CTL = { CommandButton: 'Кнопка', TextBox: 'Поле ввода', ComboBox: 'Поле со списком', ListBox: 'Список', CheckBox: 'Флажок', OptionButton: 'Переключатель', ToggleButton: 'Кнопка-переключатель', Label: 'Надпись', Frame: 'Рамка', MultiPage: 'Вкладки', TabStrip: 'Полоса вкладок', Image: 'Картинка', SpinButton: 'Счётчик', ScrollBar: 'Полоса прокрутки', Form: 'Страница' };
@@ -15,7 +17,7 @@ const adnTicker = name => ({ xlam: 'надстройку', ppam: 'надстро
 function addinOnProjectChange() {
   if (adn.el && !adn.el.hidden) adnClose();
   adkHide(false); adk.sel = null; adk.rib = ''; adk.open.clear();
-  adn.rec = null; adn.outside = false; adn.G = null; adn.src = null; adn.sel = null; adn.open.clear();
+  adn.rec = null; adn.outside = false; adn.G = null; adn.src = null; adn.man = null; adn.sel = null; adn.open.clear();
   const p = state.project; if (!p) return;
   p.addin = !!(p.root.children || []).some(n => n.name === OFFICE_MANIFEST && n.kind === 'file');
   if (p.addin && LS.get('adnDock', true)) setTimeout(() => { if (state.project === p && !adk.on && !adn.busy) adkShow(); }, 300); // панель закрывают кнопкой ×, выбор помним
@@ -63,7 +65,12 @@ async function addinOpenFile(file, handle = null, ask = false) {
       const r = known.exact && !ask ? 'open' : await choiceDialog('Этот файл уже открывали', `«${file.name}» уже есть в проекте «${known.name}»${cur ? ' — он открыт' : ''}. Продолжить в нём или открыть как новый?`,
         [{ label: 'Отмена', value: null }, { spacer: true }, { label: 'Как новый', value: 'new' }, { label: 'Продолжить', value: 'open', primary: true }]);
       if (!r) return;
-      if (r === 'open') { if (!cur) await openRecentProject(known); if (adnIs()) await adkShow(); return; }
+      if (r === 'open') { if (!cur) await openRecentProject(known);
+        if (handle && !known.exact && adnIs()) { // раньше файл открыли без права записи — запоминаем, куда писать
+          const v = (await IDB.get(adnKey())) || {}, was = await adnRaw(OFFICE_SRC + file.name), same = was && bytesEqual(was, new Uint8Array(await file.arrayBuffer()));
+          Object.assign(v, { handle, name: file.name, lm: same ? file.lastModified : 1 }); await IDB.set(adnKey(), v); adn.rec = v; adn.outside = !same;
+        }
+        if (adnIs()) await adkShow(); return; }
     }
     setStatusFlash('Открываю ' + file.name + '…', 'info');
     const bytes = new Uint8Array(await file.arrayBuffer());
@@ -166,7 +173,7 @@ async function adnLoad() {
         const text = await readProjectText(p); if (text == null) continue;
         const name = (/^Attribute\s+VB_Name\s*=\s*"([^"]*)"/im.exec(text) || [])[1] || stemOf(f.name);
         src.modules.push({ path: p, name, text, kind: ext !== 'cls' ? ext : docs.has(name.toLowerCase()) || /^Attribute\s+VB_Base\s*=\s*"0\{0002(08|09)/im.test(text) ? 'doc' : 'cls', form: ext === 'frm' ? adn.forms.get(name.toLowerCase()) || null : null });
-      } else if (ext === 'xml' && (/^customUI\w*\.xml$/i.test(f.name) || new RegExp('^' + OFFICE_UI + '[^/]+$').test(p))) src.ribbons.push({ path: p, text: (await readProjectText(p)) || '' });
+      } else if (ext === 'xml' && (adn.man ? new RegExp('^' + OFFICE_UI + '[^/]+$').test(p) : !p.startsWith(OFFICE_SRC) && /^customUI\w*\.xml$/i.test(f.name))) src.ribbons.push({ path: p, text: (await readProjectText(p)) || '' });
       else if (/^Пакет\/(xl|word|ppt)\/(worksheets|drawings)\/[^/]+\.(xml|vml)$/.test(p) && room > 0) { const t = await readProjectText(p); room -= t ? t.length : 0; if (t && /macro=|FmlaMacro|<f[ >]/.test(t)) src.parts.push({ path: p, text: t }); }
       else if (p.startsWith(OFFICE_UI) && OFFICE_IMG[ext]) adn.images.set(p, f);
     }
@@ -391,7 +398,7 @@ function adnViewRibbon(main) {
   const G = adn.G, wrap = el('div', { class: 'adn-rib' });
   main.append(wrap);
   for (const R of G.ribbons) {
-    wrap.append(el('div', { class: 'adn-rib-head' }, el('b', { text: baseName(R.path) }), el('span', { class: 'adn-meta', text: /14/.test(R.path) ? 'Excel 2010 и новее' : 'Excel 2007 и как запасной вариант' }), el('div', { class: 'flex1' }), el('button', { class: 'btn btn-sm', type: 'button', html: icon('code') + '<span>Открыть XML</span>', onclick: () => adnGoto(R.path, R.error ? R.error.line : 1) })));
+    wrap.append(el('div', { class: 'adn-rib-head' }, el('b', { text: baseName(R.path) }), el('span', { class: 'adn-meta', text: /14/.test(baseName(R.path)) ? 'Excel 2010 и новее' : 'Excel 2007 и как запасной вариант' }), el('div', { class: 'flex1' }), el('button', { class: 'btn btn-sm', type: 'button', html: icon('code') + '<span>Открыть XML</span>', onclick: () => adnGoto(R.path, R.error ? R.error.line : 1) })));
     if (R.error) { wrap.append(adnProblem(G.problems.find(p => p.path === R.path) || { level: 'error', message: R.error.message, path: R.path, line: R.error.line })); }
     if (!R.root) continue;
     const load = R.root.nodeId && G.nodes.get(R.root.nodeId);
@@ -519,7 +526,8 @@ async function adnSaveTabs() {
   return true;
 }
 /** quick — без окна итогов: вернуть собранное */
-async function addinBuild(quick = false) {
+const addinBuild = quick => adnHold(() => adnBuildNow(quick));
+async function adnBuildNow(quick) {
   if (!adnIs()) { toast('Сначала откройте надстройку: Проект → Надстройка Excel → Открыть и разложить', 'info', 4500); return; }
   if (adn.busy) return;
   adn.busy = true;
@@ -527,8 +535,8 @@ async function addinBuild(quick = false) {
   try {
     if (!(await adnSaveTabs())) return;
     setStatusFlash('Собираю файл…', 'info');
-    const files = await adnFiles(false);
-    r = await officeBuild(files); r.files = files;
+    const rev = adn.rev, files = await adnFiles(false);
+    r = await officeBuild(files); r.files = files; r.rev = rev;
     try { await adnLoad(); } catch (e) { adn.G = null; r.warnings.push('Связи проверить не удалось: ' + e.message); } // файл уже собран — анализ его не отменяет
     rec = (await IDB.get(adnKey())) || {};
   } catch (e) {
@@ -574,7 +582,7 @@ async function adnWriteBack(r, rec) {
     old = new Uint8Array(await f.arrayBuffer());
     const c = r.changed, src = await adnRaw(OFFICE_SRC + r.name);
     if (!(c.modules.length || c.added.length || c.removed.length || c.parts.length) && src && bytesEqual(src, old)) { // писать нечего — файл не трогаем
-      rec.lm = f.lastModified; rec.dirty = false; rec.at = rec.at || Date.now(); await IDB.set(adnKey(), rec); adn.rec = rec; adn.outside = false; setStatusFlash('Всё уже сохранено', 'ok'); return true;
+      rec.lm = f.lastModified; rec.dirty = adn.rev !== r.rev; rec.at = rec.at || Date.now(); await IDB.set(adnKey(), rec); adn.rec = rec; adn.outside = false; setStatusFlash('Всё уже сохранено', 'ok'); return true;
     }
     if (rec.lm && f.lastModified !== rec.lm) {
       const a = await choiceDialog('Файл изменён в Excel', `«${rec.name}» сохраняли в Excel после того, как открыли здесь. Забрать те правки и сохранить всё вместе?`, [{ label: 'Отмена', value: null }, { spacer: true }, { label: 'Записать поверх', value: 'over', danger: true }, { label: 'Забрать и сохранить', value: 'merge', primary: true }]);
@@ -628,7 +636,8 @@ async function adnDelivered(r, rec, own = false, skip = false) {
       for (const [q, d] of put) await writeFileAt(root, q, d);
       await writeFileAt(root, p, r.bytes); // последним: пока его нет, прежняя точка отсчёта верна
     }
-    rec.dirty = false; rec.at = Date.now(); await IDB.set(adnKey(), rec); adn.rec = rec; adn.outside = false;
+    // правили во время записи — файл уже отстал
+    rec.dirty = adn.rev !== r.rev; rec.at = Date.now(); await IDB.set(adnKey(), rec); adn.rec = rec; adn.outside = false;
     state.fileIndex = null; await refreshTree(); adkStatus();
     return true;
   } catch (e) { toast('Файл готов, но обновить проект не удалось: ' + e.message, 'warn', 8000); return false; }
@@ -640,7 +649,8 @@ async function adnRaw(path) { try { return new Uint8Array(await (await (await re
 /* ---------- Сохранить как документ ---------- */
 /** Ctrl+S в проекте надстройки пишет сразу в файл Excel */
 const adnSaves = t => !!(adnIs() && t && t.projectId === state.project.id);
-async function addinSave() {
+const addinSave = () => adnHold(adnSaveNow);
+async function adnSaveNow() {
   if (!adnIs()) { toast('Сначала откройте надстройку: Проект → Надстройка Excel → Открыть', 'info', 4500); return false; }
   if (adn.busy) { adn.again = true; return false; } // сохранят ещё раз, когда закончится это сохранение
   const rec = (await IDB.get(adnKey())) || {}; let ok = false;
@@ -659,12 +669,22 @@ async function addinSave() {
 /** Забрать правки из Excel, потом записать всё вместе */
 async function adnMerge() { return !!(await addinRefresh()) && addinSave(); }
 /** Выдать готовый файл: сохранить на диск, где это умеет браузер, иначе скачать */
-async function addinDownload() {
-  const name = adn.man ? adn.man.file : '';
-  let h = null;
-  if (window.showSaveFilePicker) { try { h = await window.showSaveFilePicker({ suggestedName: name || 'Надстройка.xlam', id: 'codepad-addin' }); } catch (e) { if (e.name === 'AbortError') return; h = null; } }
+const addinDownload = () => adnHold(adnDownloadNow);
+async function adnDownloadNow() {
+  // сначала сборка, потом выбор места: браузер очищает выбранный файл сразу, и при ошибке сборки он остался бы пустым
   const b = await addinBuild(true); if (!b) return;
   adnWarn(b.r);
+  let h = null;
+  if (window.showSaveFilePicker) {
+    const ask = () => window.showSaveFilePicker({ suggestedName: b.r.name, id: 'codepad-addin' });
+    try { h = await ask(); } catch (e) {
+      if (e.name === 'AbortError') return;
+      if (e.name === 'SecurityError') { // сборка была долгой: браузеру нужно новое нажатие
+        if (!(await choiceDialog('Файл собран', 'Выберите, куда его сохранить.', [{ label: 'Отмена', value: null }, { label: 'Выбрать место', value: 1, primary: true }]))) return;
+        try { h = await ask(); } catch (e2) { if (e2.name !== 'AbortError') toast(e2.message, 'error'); return; }
+      }
+    }
+  }
   if (!h) { downloadBlob(b.r.name, new Blob([b.r.bytes], { type: 'application/octet-stream' })); await adnDelivered(b.r, b.rec); toast(`«${b.r.name}» скачан`, 'ok', 2500); return; }
   try { await writeHandle(h, b.r.bytes); } catch (e) { adnWriteFail(e); return; }
   Object.assign(b.rec, { handle: h, name: h.name, keep: '', lm: (await h.getFile()).lastModified }); // дальше Ctrl+S пишет сюда
@@ -673,7 +693,7 @@ async function addinDownload() {
 /** Предупреждения сборки — один раз на проект */
 function adnWarn(r) { for (const w of r.warnings) { const k = state.project.id + w; if (!adn.told.has(k)) { adn.told.add(k); toast(w, 'warn', 7000); } } }
 /** Правка в проекте: файл Excel от него отстал */
-function adnTouch() { if (!adnIs() || !adn.rec || adn.rec.dirty) return; const key = adnKey(); adn.rec.dirty = true; IDB.get(key).then(r => { if (r) { r.dirty = true; IDB.set(key, r); } }); adkStatus(); }
+function adnTouch() { adn.rev++; if (!adnIs() || !adn.rec || adn.rec.dirty) return; const key = adnKey(); adn.rec.dirty = true; IDB.get(key).then(r => { if (r) { r.dirty = true; IDB.set(key, r); } }); adkStatus(); }
 /** Не сохранили ли файл в Excel, пока он открыт здесь */
 async function adnWatch() {
   if (!adnIs()) return;
@@ -685,7 +705,8 @@ async function adnWatch() {
 }
 
 /* ---------- Обновить из файла Excel ---------- */
-async function addinRefresh() {
+const addinRefresh = () => adnHold(adnRefreshNow);
+async function adnRefreshNow() {
   if (!adnIs()) { toast('Сначала откройте надстройку', 'info', 2500); return; }
   if (adn.busy) return;
   adn.busy = true;

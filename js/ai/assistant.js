@@ -373,6 +373,7 @@ async function aiSend(text, opts = {}) {
   let ctx;
   try { ctx = await aiBuildContext(text); } finally { ai.sending = false; }
   ai.messages.push({ role: 'user', text, display: opts.label || null, auto: opts.auto || null, ctx: ctx.text, stable: ctx.stable, ctxLabels: ctx.labels, ts: Date.now() });
+  aiSaveChat(); // вопрос не пропадёт, если ответа не дождутся
   if (fromInput) { input.value = ''; input.style.height = 'auto'; }
   await aiRun();
 }
@@ -427,7 +428,7 @@ async function aiRun({ cont = false } = {}) {
     else { asst.error = e.message; asst.errorKind = e.kind; }
   } finally {
     asst.pending = false; asst.status = null; ai.busy = false; ai.ctrl = null; ai.staged = null; ai.stagedTo = null;
-    for (const e of asst.edits) delete e.orig;
+    for (const e of asst.edits) { if (e.orig != null) e.base = hashStr(normEol(e.orig)); delete e.orig; } // base — от какого текста правка
     if (!asst.edits.length) delete asst.edits;
     aiUpdateMsg(asst); aiRenderSend(); aiSaveChat();
   }
@@ -507,8 +508,17 @@ function aiRenderMarkdown(text, blocks) {
       : `<span class="ai-code-lang">${escHtml(lang || 'код')}</span><span class="flex1"></span>${btn('insert', 'arrow-down', 'Вставить')}${btn('newtab', 'file-plus', 'В новую вкладку')}${btn('copy', 'copy', '')}`;
     return `<div class="ai-code"><div class="ai-code-head">${head}</div><pre><code class="hljs">${hl}</code></pre></div>`;
   };
+  renderer.checkbox = c => (c && typeof c === 'object' ? c.checked : c) ? '☑ ' : '☐ ';
   const html = window.marked.parser(tokens, { renderer, gfm: true });
-  return window.DOMPurify ? DOMPurify.sanitize(html, { ADD_ATTR: ['data-act', 'data-i', 'target'] }) : escHtml(html);
+  return window.DOMPurify ? aiSafeHtml(html) : escHtml(html);
+}
+/** Ответ ИИ — чужой текст: без стилей, форм и картинок (картинка с чужого сайта может унести данные), ссылки — в новой вкладке */
+function aiSafeHtml(html) {
+  const tpl = document.createElement('template');
+  tpl.innerHTML = DOMPurify.sanitize(html, { ADD_ATTR: ['data-act', 'data-i', 'target'], FORBID_TAGS: ['style', 'form', 'input', 'select', 'textarea', 'dialog', 'image', 'feimage'], FORBID_ATTR: ['style', 'formaction', 'action', 'background'] });
+  for (const i of tpl.content.querySelectorAll('img,video,audio,source,picture')) i.replaceWith(document.createTextNode(i.getAttribute('alt') || ''));
+  for (const a of tpl.content.querySelectorAll('a[href]')) { a.target = '_blank'; a.rel = 'noopener noreferrer'; }
+  return tpl.innerHTML;
 }
 function aiHelloView() {
   const box = el('div', { class: 'ai-hello' });
@@ -746,8 +756,9 @@ function openProposal(tab, newText, title) {
 }
 
 /* ---------- «Изменить с ИИ» (Ctrl+I) ---------- */
-function aiExtractCode(text) {
-  const m = /```[^\n]*\n([\s\S]*?)```/.exec(text) || /```[^\n]*\n([\s\S]*)$/.exec(text);
+function aiExtractCode(text, md = false) {
+  // в Markdown свои блоки кода: берём до последней ограды
+  const m = (md && /```[^\n]*\n([\s\S]*)\n```\s*$/.exec(text.trim())) || /```[^\n]*\n([\s\S]*?)```/.exec(text) || /```[^\n]*\n([\s\S]*)$/.exec(text);
   return m ? m[1].replace(/\s+$/, '') : null;
 }
 async function aiEditSelection(preset) {
@@ -789,16 +800,18 @@ async function aiEditSelection(preset) {
   const status = el('span', { class: 'notice-text', text: 'ИИ изменяет код…' });
   n.append(el('span', { class: 'notice-ic', html: icon('sparkles') }), status, el('button', { class: 'btn btn-sm', text: 'Отменить', onclick: () => ctrl.abort() }));
   n.hidden = false;
-  let out = '';
+  let out = '', done; const ver = m.getVersionId();
   try {
-    await aiStream({ system: AI_EDIT_SYSTEM, messages: [{ role: 'user', content: prompt }], signal: ctrl.signal, on: { text: d => { out += d; status.textContent = `ИИ изменяет код… получено ${out.length} символов`; }, thinking: () => { if (!out) status.textContent = 'ИИ обдумывает задачу…'; } } });
+    done = await aiStream({ system: AI_EDIT_SYSTEM, messages: [{ role: 'user', content: prompt }], signal: ctrl.signal, on: { text: d => { out += d; status.textContent = `ИИ изменяет код… получено ${out.length} символов`; }, thinking: () => { if (!out) status.textContent = 'ИИ обдумывает задачу…'; } } });
   } catch (e) {
     hideNotice();
     if (e.name !== 'AbortError') toast(e.message, 'error', 7000);
     return;
   }
   hideNotice();
-  let code = aiExtractCode(out);
+  if (done && aiTruncated(done.stop)) { toast('Ответ оборвался по лимиту длины — выделите меньший фрагмент', 'warn', 6000); return; }
+  if (m.isDisposed() || m.getVersionId() !== ver) { toast('Файл изменился, пока ИИ отвечал — повторите', 'warn', 6000); return; }
+  let code = aiExtractCode(out, tab.type === 'md');
   if (code == null) code = out.trim();
   if (!code) { toast('ИИ вернул пустой ответ', 'warn'); return; }
   const so = m.getOffsetAt(r.getStartPosition()), eo = m.getOffsetAt(r.getEndPosition());

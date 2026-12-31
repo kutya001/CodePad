@@ -243,6 +243,14 @@ document.addEventListener('keydown', e => {
 }, true);
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && openMenuEl) { e.preventDefault(); e.stopPropagation(); closeMenus(); } }, true);
 
+/** Строка списка как кнопка: Enter — щелчок, стрелки — соседняя строка */
+function uiRowKey(e) {
+  const r = e.currentTarget; if (e.target !== r) return;
+  if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); r.click(); return; }
+  const d = { ArrowDown: 1, ArrowUp: -1 }[e.key]; if (!d) return;
+  e.preventDefault(); const l = $$('[role="button"][tabindex="0"]', r.closest('.fif-results, .found-list, .recent-list') || r.parentElement).filter(x => x.offsetParent), n = l[l.indexOf(r) + d]; if (n) n.focus();
+}
+
 /* ---------- Буфер обмена, скачивание ---------- */
 async function copyText(t) {
   try { await navigator.clipboard.writeText(t); return true; }

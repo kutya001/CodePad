@@ -336,3 +336,98 @@ test('Надстройка: лента и код вместе', async () => {
     assert.deepEqual(errors, []);
   } finally { dom.window.close(); }
 });
+
+/** Файл «на диске» для проверок: запись занимает время, как настоящая */
+function fakeDisk(w, name, text, lm = 1) {
+  const h = {
+    kind: 'file', name, text, lm, slow: 0, isSameEntry: async o => o === h, queryPermission: async () => 'granted', requestPermission: async () => 'granted',
+    getFile: async () => { const f = new w.File([h.text], name, { lastModified: h.lm }), b = new TextEncoder().encode(h.text); f.arrayBuffer = async () => b.buffer.slice(0); return f; },
+    createWritable: async () => { let b = ''; return { write: async x => { b = Buffer.from(x).toString(); }, close: async () => { await new Promise(r => setTimeout(r, h.slow)); h.text = b; h.lm++; } }; },
+  };
+  return h;
+}
+const same = x => JSON.parse(JSON.stringify(x));
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const typeIn = (w, t, x) => t.model.pushEditOperations([], [{ range: new w.monaco.Range(1, 1, 1, 1), text: x }], () => null);
+
+test('Сохранность: правка во время записи, чужие изменения, одинаковые имена, закрытие дважды', async () => {
+  const { w, errors, dom } = await boot();
+  try {
+    const S = w.eval('state'), st = w.eval('settings');
+    // печатают, пока файл пишется
+    const a = fakeDisk(w, 'a.txt', 'base'); a.slow = 60;
+    const t = await w.openFileHandle(a); typeIn(w, t, '1');
+    const p = w.saveTab(t); await wait(20); typeIn(w, t, '2'); await p;
+    assert.equal(a.text, '1base'); assert.ok(w.isDirty(t), 'новая правка помечена сохранённой');
+    // файл поменяла другая программа — автосохранение не затирает
+    st.autosave = 'delay';
+    const e = fakeDisk(w, 'e.txt', 'base'), te = await w.openFileHandle(e); typeIn(w, te, 'моё ');
+    e.text = 'чужое'; e.lm = 99; await wait(1700);
+    assert.equal(e.text, 'чужое'); st.autosave = 'off';
+    // одинаковые имена из разных папок: черновик одного не попадает в другой
+    const q1 = await w.openFileHandle(fakeDisk(w, 'q.sql', 'select A')); typeIn(w, q1, '--x '); await w.saveDraft(q1);
+    const q2 = await w.openFileHandle(fakeDisk(w, 'q.sql', 'select B'));
+    assert.equal(q2.model.getValue(), 'select B');
+    // закрыли дважды — чужая вкладка цела
+    const n = S.tabs.length; await Promise.all([w.closeTab(q2, { force: true }), w.closeTab(q2, { force: true })]);
+    assert.equal(S.tabs.length, n - 1);
+    // новый файл с готовым текстом переживает перезапуск
+    const u = w.newUntitled('sql', 'SELECT 1'); assert.ok(w.isDirty(u)); await wait(50);
+    S.tabs.length = 0; await w.restoreUntitled();
+    assert.ok(S.tabs.some(x => x.model.getValue() === 'SELECT 1'));
+    assert.deepEqual(errors, []);
+  } finally { dom.window.close(); }
+});
+
+test('Как в Notepad++: окна, история версий, свои клавиши', async () => {
+  const { w, errors, dom } = await boot();
+  try {
+    const h = fakeDisk(w, 'v.sql', 'SELECT 1'), t = await w.openFileHandle(h);
+    typeIn(w, t, '-- '); await w.saveTab(t); await wait(80);
+    for (const [id, re] of [['fileHistory', /до первой правки/], ['charMap', /Кыргызские/], ['keysEdit', /назначить/], ['sessions', /Сеансы/], ['renameFile', /Переименовать/], ['findAllHere', null]]) {
+      w.runCmd(id); await wait(60);
+      const m = w.document.querySelector('.modal');
+      if (re) assert.match(m ? m.textContent : '', re, id); else assert.ok(w.document.querySelector('.found-list'), id);
+      w.document.querySelectorAll('.modal-back').forEach(x => x.remove());
+    }
+    const day = 864e5, now = 10 * day, v = Array.from({ length: 30 }, (_, i) => ({ at: now - 2 * day - i * 6e4, text: 'x' }));
+    assert.ok(w.histThin(v, now).length < 5, 'старые версии прореживаются'); assert.equal(w.histThin([{ at: now, text: 'x' }, { at: now - 1, text: 'y' }], now).length, 2);
+    // ответ ИИ — чужой текст
+    const s = w.aiSafeHtml('<style>#app{display:none}</style><form action="https://x"><input></form><img src="https://x/?q=1" alt="схема"><a href="https://x">y</a><button data-act="copy">к</button>');
+    assert.ok(!/<style|<form|<input|<img/.test(s) && /target="_blank"/.test(s) && /data-act/.test(s) && /схема/.test(s), s);
+    const ig = w.ghIgnoreMatcher('secret/**\n[Bb]in/\n*.log\n!keep.log');
+    assert.deepEqual(['secret/k.txt', 'bin/a', 'x.log', 'keep.log', 'a.js'].map(ig), [true, true, true, false, false]);
+    assert.deepEqual(errors, []);
+  } finally { dom.window.close(); }
+});
+
+test('Надстройка: Ctrl+S пишет в файл; правка во время записи не теряется; проект ждёт записи', async () => {
+  const { w, errors, dom } = await boot();
+  try {
+    w.fx = new w.Uint8Array(fs.readFileSync(path.join(__dirname, 'fixtures', 'addin.xlsm')));
+    w.Blob = Blob; w.File = File; w.Response = Response;
+    // дескриптор с методами в поддельную IndexedDB не кладётся — запись «addin:…» держим в памяти
+    const r = await w.eval(`(async () => {
+      const mem = new Map(), g = IDB.get.bind(IDB), s = IDB.set.bind(IDB), en = IDB.entries.bind(IDB), own = k => String(k).startsWith('addin:');
+      IDB.get = async k => own(k) ? mem.has(k) ? Object.assign({}, mem.get(k)) : undefined : g(k);
+      IDB.set = async (k, v) => own(k) ? void mem.set(k, Object.assign({}, v)) : s(k, v);
+      IDB.entries = async p => p === 'addin:' ? [...mem] : en(p);
+      const disk = name => { const h = { kind: 'file', name, data: fx, lm: 1, slow: 0, isSameEntry: async o => o === h, queryPermission: async () => 'granted', requestPermission: async () => 'granted',
+        getFile: async () => new File([h.data], name, { lastModified: h.lm }),
+        createWritable: async () => { let d; return { write: async b => { d = new Uint8Array(b); }, close: async () => { h.closing = true; await sleep(h.slow); h.data = d; h.lm++; } }; } }; return h; };
+      const code = async h => (await officeSplit(h.data, 'x')).files.filter(f => officeIsCode(f.path)).map(f => bytesToText(f.data, f.path)).join('\\n');
+      const edit = async x => { const f = (await getFileIndex()).find(f => f.path.startsWith('Макросы/') && f.path.endsWith('.bas')); await openFileByPath(f.path); const t = findTabByPath(f.path); t.model.pushEditOperations([], [{ range: new monaco.Range(t.model.getLineCount(), 1, t.model.getLineCount(), 1), text: x }], () => null); adnTouch(); };
+      const out = {}, A = disk('A.xlam');
+      await addinOpenFile(await A.getFile(), A);
+      await edit("' ONE\\n"); await addinSave();
+      out.saved = (await code(A)).includes('ONE'); out.clean = adn.rec.dirty; out.stored = mem.get(adnKey()).dirty;
+      A.slow = 120; A.closing = false; await edit("' TWO\\n");
+      const p = addinSave(); while (!A.closing) await sleep(5);
+      adnTouch(); const c = closeProject().then(() => { out.closedAfter = A.lm; });
+      out.held = !!state.project; await p; out.late = adn.rec && adn.rec.dirty; await c; out.lm = A.lm;
+      return out;
+    })()`);
+    assert.deepEqual(same(r), { saved: true, clean: false, stored: false, held: true, late: true, closedAfter: 3, lm: 3 });
+    assert.deepEqual(errors, []);
+  } finally { dom.window.close(); }
+});

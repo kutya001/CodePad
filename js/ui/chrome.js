@@ -15,6 +15,7 @@ const KEYMAP = {
   'Shift+Alt+F': 'formatDoc', 'Ctrl+Alt+C': 'vbaCopyVbe', 'Ctrl+L': 'aiChat', 'Ctrl+I': 'aiEdit', 'Ctrl+Comma': 'settings',
   'Ctrl+Shift+V': 'viewCycle', 'Ctrl+Shift+G': 'ghPanel', 'Ctrl+Enter': 'webRun', 'Ctrl+Backquote': 'webConsole',
   'Ctrl+F2': 'bmToggle', 'F2': 'bmNext', 'Shift+F2': 'bmPrev', 'Alt+C': 'columnEdit', 'Shift+F11': 'zen', 'Alt+Shift+R': 'macroRec', 'Alt+Shift+P': 'macroPlay',
+  'Alt+F3': 'findAllHere', 'Alt+Shift+F3': 'findAllOpen', 'Insert': 'overtype', 'Alt+Shift+V': 'clipHistory', 'Alt+F5': 'changeNext', 'Alt+Shift+F5': 'changePrev', 'Ctrl+Alt+P': 'printFile', 'Alt+Shift+H': 'fileHistory',
 };
 /** Клавиши Notepad++ (включаются в настройках): заменяют одноимённые клавиши Monaco */
 const NPP_KEYS = {
@@ -32,10 +33,12 @@ const KEY_PRETTY = { Equal: '+', Minus: '−', Digit0: '0', Comma: ',', Backquot
 /** Клавиши, которые заняты браузером во вкладке: подписываем ими только в установленном приложении */
 const KEYS_APP_ONLY = new Set(['Ctrl+N', 'Ctrl+W', 'Ctrl+Shift+T', 'Ctrl+Tab', 'Ctrl+Shift+Tab']);
 function keyLabel(id) {
+  if (settings.keys && Object.hasOwn(settings.keys, id)) return keysPretty(settings.keys[id]);
   const find = map => Object.keys(map).find(x => map[x] === id && !KEYS_APP_ONLY.has(x));
   const k = settings.nppKeys && id !== 'comment' && find(NPP_KEYS);
   if (!k && EDITOR_KEYS[id]) return kbd(EDITOR_KEYS[id]);
   const c = k || find(KEYMAP);
+  if (c && KEYS_NORM[normCombo(c)] !== id) return ''; // клавишу забрала другая команда
   return c ? kbd(c.split('+').map(p => KEY_PRETTY[p] || p).join('+')) : '';
 }
 cmd('newFile', 'Новый файл', () => {
@@ -81,6 +84,7 @@ function langMenu() {
   const t = state.active;
   return [
     ...LANG_LIST.map(([id, l]) => ({ label: l, checked: !!t && t.lang === id, disabled: !t, run: () => { t.langFixed = true; setTabLanguage(t, id); saveSessionSoon(); } })),
+    msub('Другие языки', () => { const own = new Set(LANG_LIST.map(x => x[0])), seen = new Set(); return monaco.languages.getLanguages().filter(l => l.aliases && l.aliases[0] && !own.has(l.id) && !seen.has(l.id) && !/^cp-|freemarker|^json|^wgsl/.test(l.id) && seen.add(l.id)).map(l => ({ label: l.aliases[0], checked: !!t && t.lang === l.id, run: () => { t.langFixed = true; setTabLanguage(t, l.id); saveSessionSoon(); } })).sort((a, b) => a.label.localeCompare(b.label)); }, { disabled: !t }),
     SEP, { label: 'Определить по расширению', disabled: !t, run: () => { t.langFixed = false; setTabLanguage(t, monacoLangFor(t.name)); } },
   ];
 }
@@ -110,23 +114,29 @@ const MENUS = {
     mi('designNewPage', { icon: 'layout' }),
     mi('openFile', { icon: 'file' }),
     mi('openFolder', { icon: 'folder-open', label: 'Открыть папку…' }),
-    { label: 'Недавние проекты…', icon: 'clock', run: () => openRecentDialog() },
+    msub('Недавние файлы', recentMenu, { icon: 'clock' }),
+    { label: 'Недавние проекты…', run: () => openRecentDialog() },
     mi('reopenTab', { disabled: !state.closed.length }),
     SEP,
-    mi('save', { icon: 'save' }), mi('saveAs'), mi('saveAll', { icon: 'save-all' }), mi('reload', { icon: 'refresh', disabled: !(state.active && state.active.handle) }),
+    mi('save', { icon: 'save' }), mi('saveAs'), mi('saveCopy'), mi('saveAll', { icon: 'save-all' }),
     SEP,
-    mi('newProject', { icon: 'plus' }), mi('projects', { icon: 'app-window' }),
+    mi('fileHistory', { icon: 'refresh' }),
+    msub('Действия с файлом', () => [mi('renameFile', { icon: 'pencil', label: 'Переименовать…' }), mi('reload', { icon: 'refresh', disabled: !(state.active && state.active.handle) }), mi('tailFile', { icon: 'eye', checked: !!tail.tab && tail.tab === state.active }), mi('readOnly', { icon: 'lock', checked: !!(state.active && state.active.readOnly) }), SEP, mi('copyName'), mi('copyPath'), SEP, mi('deleteFile', { icon: 'trash', danger: true })], { disabled: !state.active }),
+    mi('printFile', { icon: 'printer' }),
     SEP,
-    mi('closeTab', { icon: 'x', label: 'Закрыть' }), mi('closeAll', { label: 'Закрыть все' }), state.project ? mi('closeProject') : null,
+    mi('newProject', { icon: 'plus' }), mi('projects', { icon: 'app-window' }), mi('sessions'),
+    SEP,
+    mi('closeTab', { icon: 'x', label: 'Закрыть' }), mi('closeAll', { label: 'Закрыть все' }), msub('Закрыть несколько', closeManyMenu, { disabled: state.tabs.length < 2 }), state.project ? mi('closeProject') : null,
     SEP,
     mi('installApp', { icon: 'download', label: 'Установить как приложение…', disabled: pwa.installed }),
   ],
   'Правка': () => [
     mi('undo', { icon: 'undo' }), mi('redo', { icon: 'redo' }),
     SEP,
-    mi('cut', { icon: 'scissors' }), mi('copy', { icon: 'copy' }), mi('paste', { icon: 'clipboard' }), mi('selectAll'),
+    mi('cut', { icon: 'scissors' }), mi('copy', { icon: 'copy' }), mi('paste', { icon: 'clipboard' }), mi('clipHistory', { label: 'Вставить из истории…' }), mi('selectAll'),
     SEP,
-    msub('Вставить дату и время', textDateMenu, { icon: 'clock', disabled: !state.active }),
+    msub('Вставить', () => [mi('charMap', { icon: 'keyboard', label: 'Символ…' }), mi('snippets', { icon: 'code', label: 'Готовый фрагмент…' }), SEP, { header: 'Дата и время' }, ...textDateMenu()], { icon: 'plus', disabled: !state.active }),
+    msub('Выделение', () => [mi('selectFromTo', { label: nppMark ? 'До этого места' : 'От этого места…' }), mi('columnMode', { icon: 'columns', checked: settingsColumn.on }), mi('bracketSelect'), SEP, mi('addNextOcc'), mi('selectAllOcc')], { disabled: !state.active }),
     msub('Строки', () => [
       mi('dupLine'), mi('delLine'), mi('moveUp', { icon: 'arrow-up' }), mi('moveDown', { icon: 'arrow-down' }), mi('lnInsertAbove'), mi('lnInsertBelow'), SEP,
       mi('lnJoin'), mi('lnSplit'), mi('lnReverse'), mi('lnShuffle'), SEP,
@@ -137,22 +147,20 @@ const MENUS = {
     SEP,
     mi('comment', { icon: 'comment' }), mi('formatDoc', { icon: 'wand' }), mi('columnEdit', { icon: 'columns' }), mi('fixLayout', { icon: 'keyboard' }),
     SEP,
-    mi('suggest', { icon: 'zap' }), mi('paramHints'), mi('snippets', { icon: 'code' }),
-    SEP,
-    mi('copyName'), mi('copyPath'), mi('readOnly', { icon: 'lock', checked: !!(state.active && state.active.readOnly) }),
+    mi('suggest', { icon: 'zap' }), mi('paramHints'), mi('overtype', { checked: over.on, label: 'Режим замены' }),
   ],
   'Поиск': () => [
     mi('find', { icon: 'search' }), mi('findNext'), mi('findPrev'), mi('replace', { icon: 'replace' }),
     SEP,
-    mi('findInFiles', { label: 'Найти в файлах…' }), mi('replaceInFiles', { label: 'Заменить в файлах…' }),
+    mi('findAllHere', { icon: 'list', label: 'Найти всё в файле' }), mi('findAllOpen', { label: 'Найти всё в открытых' }), mi('findInFiles', { label: 'Найти в файлах…' }), mi('replaceInFiles', { label: 'Заменить в файлах…' }),
     SEP,
-    mi('gotoLine'), mi('gotoSymbol', { label: 'К процедуре / заголовку…' }), mi('goDef'), mi('quickOpen', { icon: 'file' }), mi('bracketGo'), mi('bracketSelect'),
+    mi('gotoLine'), mi('gotoSymbol', { label: 'К процедуре / заголовку…' }), mi('goDef'), mi('quickOpen', { icon: 'file' }), mi('bracketGo'),
     SEP,
-    mi('addNextOcc'), mi('selectAllOcc'),
+    mi('changeNext'), mi('changePrev'),
     msub('Пометить слово цветом', () => [...Array.from({ length: MARK_COLORS }, (_, i) => mi('mark' + (i + 1), { label: 'Цвет ' + (i + 1), swatch: 'mark-' + (i + 1) })), SEP, mi('markClear')], { icon: 'highlighter', disabled: !state.active }),
     msub('Закладки', () => [mi('bmToggle', { icon: 'bookmark' }), mi('bmNext', { icon: 'arrow-down' }), mi('bmPrev', { icon: 'arrow-up' }), mi('bmFromSel'), SEP, mi('bmCopy'), mi('bmCut'), mi('bmDelete'), mi('bmKeep'), SEP, mi('bmClear')], { icon: 'bookmark', disabled: !state.active }),
     SEP,
-    mi('palette', { icon: 'command' }),
+    mi('webSearch', { icon: 'globe' }), mi('palette', { icon: 'command' }),
   ],
   'Вид': () => [
     mi('toggleSidebar', { icon: 'panel-left', checked: settings.sidebar, label: 'Проект и файлы' }),
@@ -165,7 +173,9 @@ const MENUS = {
     mi('sideOpen', { icon: 'columns', checked: !!side.tab, label: 'Второе окно рядом' }), side.tab ? mi('sideTurn') : null,
     mi('zen', { icon: 'maximize' }), mi('fullscreen'),
     SEP,
-    mi('wordWrap', { icon: 'wrap', checked: settings.wordWrap }), mi('whitespace', { icon: 'pilcrow', checked: settings.whitespace, label: 'Пробелы и табуляция' }), mi('lineNumbers', { checked: settings.lineNumbers }), mi('minimap', { checked: settings.minimap }), mi('stickyScroll', { checked: settings.stickyScroll }),
+    mi('wordWrap', { icon: 'wrap', checked: settings.wordWrap }), mi('whitespace', { icon: 'pilcrow', checked: settings.whitespace, label: 'Пробелы и табуляция' }), mi('lineNumbers', { checked: settings.lineNumbers }), mi('minimap', { checked: settings.minimap }), mi('stickyScroll', { checked: settings.stickyScroll }), msub('Граница строки', rulerMenu),
+    SEP,
+    mi('hideLines', { icon: 'eye' }), mi('showLines', { disabled: !(state.active && state.active.hidden) }),
     SEP,
     msub('Масштаб', () => [mi('zoomIn', { icon: 'zoom-in' }), mi('zoomOut', { icon: 'zoom-out' }), mi('zoomReset')], { icon: 'zoom-in' }),
     msub('Свернуть и развернуть', () => [mi('foldHere'), mi('unfoldHere'), SEP, mi('foldAll', { icon: 'collapse' }), mi('unfoldAll', { icon: 'expand' }), SEP, ...[1, 2, 3, 4, 5].map(n => mi('foldLevel' + n))], { icon: 'collapse', disabled: !state.active }),
@@ -184,7 +194,7 @@ const MENUS = {
       mi('compare', { icon: 'diff' }), mi('compareSaved'),
       SEP,
       msub('Кодирование', () => [mi('b64Enc', { label: 'Base64: кодировать' }), mi('b64Dec', { label: 'Base64: раскодировать' }), SEP, mi('urlEnc', { label: 'Адрес URL: кодировать' }), mi('urlDec', { label: 'Адрес URL: раскодировать' }), SEP, mi('htmlEnc', { label: 'HTML: знаки → коды' }), mi('htmlDec', { label: 'HTML: коды → знаки' }), SEP, mi('hexEnc'), mi('hexDec')], { icon: 'braces' }),
-      mi('hashes', { icon: 'shield' }), mi('textStats', { icon: 'table' }),
+      mi('hashes', { icon: 'shield' }), mi('textStats', { icon: 'info' }), mi('tableView', { icon: 'table', label: 'CSV таблицей…' }),
       SEP,
       mi('sqlInList', { icon: 'database' }), mi('translit'), mi('fixLayout', { icon: 'keyboard' }),
       SEP,
@@ -225,7 +235,7 @@ const MENUS = {
     { header: 'Подсветка кода' },
     mi('syntaxPick', { icon: 'palette' }), mi('syntaxStyles', { icon: 'highlighter' }), mi('syntaxInspect', { icon: 'help' }),
     SEP,
-    mi('shortcuts', { icon: 'keyboard' }),
+    mi('keysEdit', { icon: 'keyboard' }), mi('shortcuts', { label: 'Список клавиш' }),
     { label: 'Клавиши как в Notepad++', checked: settings.nppKeys, run: () => { settings.nppKeys = !settings.nppKeys; saveSettings(); keysRebuild(); buildMainToolbar(); } },
   ],
   'Окна': () => [
@@ -521,6 +531,8 @@ function tabContextMenu(t, x, y) {
     { sep: true },
     { label: 'Сохранить', icon: 'save', run: () => saveTab(t) },
     { label: 'Сохранить как…', run: () => saveTab(t, { as: true }) },
+    { label: 'Переименовать…', icon: 'pencil', run: () => { activateTab(t); runCmd('renameFile'); } },
+    { label: 'История версий…', icon: 'clock', disabled: t.untitled, run: () => { activateTab(t); runCmd('fileHistory'); } },
     { label: 'Сравнить с сохранённым', icon: 'diff', disabled: t.untitled, run: () => { activateTab(t); compareWithSaved(); } },
     { sep: true },
     t.path ? { label: 'Показать в дереве проекта', icon: 'folder-open', run: () => revealInTree(t.path) } : null,
@@ -552,7 +564,7 @@ function updateStatus() {
   const t = state.active;
   sb.classList.toggle('no-file', !t);
   const show = (id, on) => { const n = $(id); if (n) n.hidden = !on; };
-  ['#sbType', '#sbPos', '#sbLines', '#sbIndent', '#sbEnc', '#sbEol', '#sbState', '#sbProblems'].forEach(id => show(id, !!t));
+  ['#sbType', '#sbPos', '#sbLines', '#sbIndent', '#sbIns', '#sbEnc', '#sbEol', '#sbState', '#sbProblems'].forEach(id => show(id, !!t));
   if (!t) {
     show('#sbSel', false);
     $('#sbPath').textContent = state.project ? 'Проект: ' + state.project.name : '';
@@ -613,6 +625,7 @@ function statusMenus() {
     showMenu([{ header: 'Язык (подсветка и инструменты)' }, ...langMenu()], { anchor: e.currentTarget, above: true, minWidth: 220 });
   });
   $('#sbPos').addEventListener('click', () => runCmd('gotoLine'));
+  $('#sbIns').addEventListener('click', () => { runCmd('overtype'); editor.focus(); });
   $('#sbProblems').addEventListener('click', () => { settings.rightPanel = true; saveSettings(); applyLayout(); showRightTab('outline'); const p = $('#rpProblems'); if (p) p.scrollIntoView({ block: 'start' }); });
   $('#sbIndent').addEventListener('click', e => {
     const t = state.active; if (!t) return;

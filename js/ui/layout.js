@@ -68,6 +68,7 @@ function renderTreeFilter() {
   }
 }
 function setupSidebar() {
+  treeKeys();
   for (const b of $$('#sidebar .sb-tab')) b.addEventListener('click', () => { showSidebarTab(b.dataset.tab); if (b.dataset.tab === 'search') $('#fifQuery').focus(); });
   const acts = $('#projActions');
   const ab = (ic, title, run) => el('button', { class: 'icon-btn', type: 'button', title, html: icon(ic), onclick: run });
@@ -110,10 +111,15 @@ function setupRightPanel() {
 const KEYS_IN_INPUTS = new Set(['save', 'saveAs', 'saveAll', 'quickOpen', 'palette', 'toggleSidebar', 'toggleRight', 'aiChat', 'nextTab', 'prevTab', 'settings', 'findInFiles', 'replaceInFiles', 'openFile', 'openFolder', 'newFile', 'closeTab', 'reopenTab', 'zen']);
 const normCombo = s => { const p = s.split('+'); const key = p.pop(); return [...['Ctrl', 'Alt', 'Shift'].filter(m => p.includes(m)), key].join('+'); };
 let KEYS_NORM = {};
-function keysRebuild() { KEYS_NORM = Object.fromEntries(Object.entries(Object.assign({}, KEYMAP, settings.nppKeys ? NPP_KEYS : null)).map(([k, v]) => [normCombo(k), v])); }
+function keysRebuild() {
+  KEYS_NORM = Object.fromEntries(Object.entries(Object.assign({}, KEYMAP, settings.nppKeys ? NPP_KEYS : null)).map(([k, v]) => [normCombo(k), v]));
+  const own = settings.keys || {}; // назначенные пользователем важнее (ui/keys.js)
+  for (const k in KEYS_NORM) if (Object.hasOwn(own, KEYS_NORM[k])) delete KEYS_NORM[k];
+  for (const id in own) if (own[id]) KEYS_NORM[normCombo(own[id])] = id;
+}
 keysRebuild();
 /** Команды, которые правят текст: их клавиши действуют, только когда курсор в редакторе */
-const KEYS_IN_EDITOR = new Set([...Object.values(NPP_KEYS), 'bmToggle', 'bmNext', 'bmPrev', 'columnEdit', 'formatDoc']);
+const KEYS_IN_EDITOR = new Set([...Object.values(NPP_KEYS), 'bmToggle', 'bmNext', 'bmPrev', 'columnEdit', 'formatDoc', 'overtype', 'clipHistory', 'hideLines', 'selectFromTo', 'changeNext', 'changePrev']);
 function comboOf(e) {
   let k = e.code;
   if (/^Key[A-Z]$/.test(k)) k = k.slice(3);

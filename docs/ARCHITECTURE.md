@@ -39,32 +39,33 @@ core       константы, утилиты, состояние, иконки,
 |---|---:|---:|---|
 | core/config.js | 15 | 8 | — |
 | core/utils.js | 157 | 29 | — |
-| core/state.js | 38 | 7 | core/utils |
+| core/state.js | 39 | 7 | core/utils |
 | core/icons.js | 130 | 3 | — |
-| core/ui.js | 288 | 19 | core/utils, core/state, core/icons, ui/tree |
+| core/ui.js | 296 | 20 | core/utils, core/state, core/icons, ui/tree |
 | core/zip.js | 129 | 1 | — |
 | lang/types.js | 190 | 24 | core/utils, core/state, lang/syntax |
 | lang/syntax-grammar.js | 526 | 13 | lang/types |
 | lang/syntax.js | 520 | 38 | core/utils, core/state, lang/syntax-grammar |
-| lang/sql.js | 850 | 27 | lang/types |
+| lang/sql.js | 854 | 27 | lang/types |
 | lang/json.js | 266 | 10 | — |
 | lang/vba.js | 218 | 12 | — |
 | lang/xml.js | 101 | 6 | — |
-| lang/vba-links.js | 408 | 21 | core/utils, lang/vba, lang/xml |
-| lang/ribbon.js | 163 | 30 | lang/xml, lang/vba-links |
-| lang/vba-rename.js | 87 | 8 | lang/vba, lang/xml, lang/vba-links, lang/ribbon |
+| lang/vba-links.js | 409 | 21 | core/utils, lang/vba, lang/xml |
+| lang/ribbon.js | 171 | 31 | lang/xml, lang/vba-links |
+| lang/vba-rename.js | 95 | 8 | lang/vba, lang/xml, lang/vba-links, lang/ribbon |
 | lang/text-ops.js | 167 | 24 | core/utils |
+| lang/table.js | 85 | 10 | — |
 | lang/smart.js | 208 | 19 | — |
 | lang/markdown.js | 308 | 32 | core/utils |
-| lang/md-edit.js | 729 | 53 | core/utils, lang/markdown |
+| lang/md-edit.js | 730 | 53 | core/utils, lang/markdown |
 | lang/web.js | 435 | 22 | core/utils |
 | fs/encoding.js | 143 | 16 | core/utils |
 | fs/ovba.js | 535 | 27 | core/utils, fs/encoding |
 | fs/office.js | 258 | 36 | core/utils, core/zip, lang/xml, fs/encoding, fs/ovba |
-| fs/vfs.js | 210 | 1 | core/utils |
-| fs/project.js | 280 | 31 | core/utils, core/state, core/ui, core/zip, lang/sql, fs/encoding, fs/vfs, editor/tabs, db/schema, ai/assistant, git/panel, ui/commands, ui/chrome, ui/tree, ui/preview, ui/dialogs, ui/layout, ui/addin |
+| fs/vfs.js | 211 | 1 | core/utils |
+| fs/project.js | 284 | 31 | core/utils, core/state, core/ui, core/zip, lang/sql, fs/encoding, fs/vfs, editor/tabs, db/schema, ai/assistant, ai/chats, git/panel, ui/commands, ui/chrome, ui/tree, ui/preview, ui/dialogs, ui/layout, ui/addin |
 | fs/templates.js | 259 | 2 | lang/types, fs/encoding |
-| editor/tabs.js | 628 | 52 | core/utils, core/state, core/icons, core/ui, lang/types, lang/smart, lang/md-edit, fs/encoding, fs/office, fs/project, editor/marks, editor/split, ai/assistant, git/panel, design/designer, ui/commands, ui/chrome, ui/tree, ui/outline, ui/preview, ui/md-live, ui/diff, ui/dialogs, ui/addin |
+| editor/tabs.js | 661 | 54 | core/utils, core/state, core/icons, core/ui, lang/types, lang/smart, lang/md-edit, fs/encoding, fs/office, fs/project, editor/marks, editor/split, ai/assistant, git/panel, design/designer, ui/commands, ui/chrome, ui/tree, ui/outline, ui/preview, ui/md-live, ui/diff, ui/dialogs, ui/history, ui/npp, ui/addin |
 | editor/providers.js | 245 | 7 | core/config, core/utils, core/state, core/ui, lang/types, lang/sql, lang/json, lang/vba, lang/markdown, lang/web, editor/tabs, editor/typing, editor/marks, editor/macro, editor/split, db/schema, db/ui, ai/assistant, ui/commands, ui/chrome, ui/outline, ui/preview, ui/md-assist |
 | editor/typing.js | 166 | 9 | core/utils, core/state, lang/types, lang/smart, fs/project, editor/tabs, ui/commands |
 | editor/marks.js | 87 | 14 | core/state, core/ui, editor/tabs, ui/commands, ui/chrome |
@@ -74,12 +75,12 @@ core       константы, утилиты, состояние, иконки,
 | db/ui.js | 290 | 12 | core/utils, core/state, core/icons, core/ui, lang/sql, fs/encoding, editor/tabs, db/schema, db/explorer, ai/assistant, ui/outline |
 | db/explorer.js | 544 | 40 | core/config, core/utils, core/state, core/icons, core/ui, editor/tabs, db/schema, db/ui, ai/assistant, ai/chats |
 | ai/providers.js | 509 | 33 | core/utils |
-| ai/assistant.js | 905 | 63 | core/utils, core/state, core/icons, core/ui, lang/types, lang/markdown, fs/encoding, fs/project, editor/tabs, db/schema, db/ui, ai/providers, ai/memory, ai/files, ai/chats, ui/chrome, ui/tree, ui/outline, ui/syntax-themes, ui/diff, ui/layout |
+| ai/assistant.js | 918 | 64 | core/utils, core/state, core/icons, core/ui, lang/types, lang/markdown, fs/encoding, fs/project, editor/tabs, db/schema, db/ui, ai/providers, ai/memory, ai/files, ai/chats, ui/chrome, ui/tree, ui/outline, ui/syntax-themes, ui/diff, ui/layout |
 | ai/memory.js | 381 | 23 | core/utils, core/state, core/icons, core/ui, lang/types, fs/encoding, fs/project, editor/tabs, ai/providers, ai/assistant, ai/files, git/panel, ui/commands, ui/tree, ui/search |
-| ai/files.js | 227 | 18 | core/utils, core/state, core/icons, lang/types, fs/project, editor/tabs, ai/assistant, ai/memory |
-| ai/chats.js | 311 | 27 | core/utils, core/state, core/icons, core/ui, fs/encoding, fs/project, editor/tabs, ai/providers, ai/assistant, ai/memory, ui/tree, ui/layout, ui/projects |
-| git/github.js | 365 | 38 | core/utils, core/state, core/ui, fs/vfs, fs/project, editor/tabs, ui/tree, ui/projects |
-| git/panel.js | 382 | 17 | core/utils, core/state, core/icons, core/ui, lang/types, fs/project, editor/tabs, git/github, ui/diff, ui/layout |
+| ai/files.js | 233 | 18 | core/utils, core/state, core/icons, core/ui, lang/types, fs/project, editor/tabs, ai/assistant, ai/memory |
+| ai/chats.js | 317 | 28 | core/utils, core/state, core/icons, core/ui, fs/encoding, fs/project, editor/tabs, ai/providers, ai/assistant, ai/memory, ui/tree, ui/layout, ui/projects |
+| git/github.js | 388 | 40 | core/utils, core/state, core/ui, fs/vfs, fs/project, editor/tabs, ui/tree, ui/projects |
+| git/panel.js | 383 | 17 | core/utils, core/state, core/icons, core/ui, lang/types, fs/project, editor/tabs, git/github, ui/diff, ui/layout |
 | design/model.js | 795 | 79 | lang/web |
 | design/kit.js | 287 | 18 | core/icons |
 | design/blocks.js | 560 | 14 | design/model, design/kit |
@@ -89,27 +90,32 @@ core       константы, утилиты, состояние, иконки,
 | design/props.js | 427 | 52 | core/utils, core/state, core/icons, core/ui, fs/project, design/model, design/kit, design/canvas, design/panels, design/designer, ui/chrome |
 | design/panels.js | 247 | 26 | core/utils, core/state, core/icons, core/ui, editor/tabs, design/model, design/kit, design/blocks, design/pages, design/canvas, design/props, design/designer, ui/commands |
 | design/designer.js | 210 | 22 | core/utils, core/state, core/icons, core/ui, ai/assistant, design/model, design/blocks, design/canvas, design/props, design/panels, ui/commands, ui/chrome, ui/preview, ui/layout |
-| ui/commands.js | 637 | 35 | core/utils, core/state, core/ui, lang/types, lang/sql, lang/json, lang/vba, lang/markdown, lang/md-edit, lang/web, fs/encoding, fs/project, editor/tabs, editor/macro, editor/split, db/ui, db/explorer, ai/assistant, ai/memory, ai/chats, git/panel, ui/chrome, ui/tree, ui/search, ui/outline, ui/preview, ui/md-live, ui/diff, ui/dialogs, ui/layout, ui/projects, ui/addin, ui/pwa |
+| ui/commands.js | 638 | 35 | core/utils, core/state, core/ui, lang/types, lang/sql, lang/json, lang/vba, lang/markdown, lang/md-edit, lang/web, fs/encoding, fs/project, editor/tabs, editor/macro, editor/split, db/ui, db/explorer, ai/assistant, ai/memory, ai/chats, git/panel, ui/text-tools, ui/chrome, ui/tree, ui/search, ui/outline, ui/preview, ui/md-live, ui/diff, ui/dialogs, ui/layout, ui/projects, ui/addin, ui/pwa |
 | ui/text-tools.js | 288 | 12 | core/utils, core/state, core/icons, core/ui, lang/types, lang/text-ops, fs/encoding, editor/tabs, editor/marks, editor/macro, editor/split, ui/commands, ui/chrome, ui/preview, ui/md-live, ui/dialogs, ui/layout, ui/addin, ui/mobile |
-| ui/chrome.js | 640 | 38 | core/config, core/utils, core/state, core/icons, core/ui, lang/types, lang/md-edit, lang/web, fs/encoding, editor/tabs, editor/providers, editor/marks, editor/macro, editor/split, db/schema, db/ui, ai/providers, ai/assistant, git/github, git/panel, ui/commands, ui/text-tools, ui/tree, ui/outline, ui/preview, ui/syntax-themes, ui/diff, ui/dialogs, ui/layout, ui/addin, ui/addin-dock, ui/pwa, ui/mobile |
-| ui/tree.js | 290 | 18 | core/utils, core/state, core/icons, core/ui, lang/types, fs/encoding, fs/project, editor/tabs, ai/assistant, ai/chats, git/panel, ui/commands, ui/chrome, ui/preview, ui/diff, ui/layout, ui/addin, ui/addin-dock, ui/pwa |
-| ui/search.js | 288 | 17 | core/utils, core/state, core/icons, core/ui, lang/types, fs/encoding, fs/project, editor/tabs, git/panel, ui/commands, ui/chrome |
+| ui/chrome.js | 653 | 38 | core/config, core/utils, core/state, core/icons, core/ui, lang/types, lang/md-edit, lang/web, fs/encoding, editor/tabs, editor/providers, editor/marks, editor/macro, editor/split, db/schema, db/ui, ai/providers, ai/assistant, git/github, git/panel, ui/commands, ui/text-tools, ui/tree, ui/outline, ui/preview, ui/syntax-themes, ui/diff, ui/dialogs, ui/layout, ui/history, ui/keys, ui/npp, ui/addin, ui/addin-dock, ui/pwa, ui/mobile |
+| ui/tree.js | 305 | 19 | core/utils, core/state, core/icons, core/ui, lang/types, fs/encoding, fs/project, editor/tabs, ai/assistant, ai/chats, git/panel, ui/commands, ui/chrome, ui/preview, ui/diff, ui/layout, ui/history, ui/addin, ui/addin-dock, ui/pwa |
+| ui/search.js | 289 | 17 | core/utils, core/state, core/icons, core/ui, lang/types, fs/encoding, fs/project, editor/tabs, git/panel, ui/commands, ui/chrome |
 | ui/outline.js | 455 | 36 | core/utils, core/state, core/icons, core/ui, lang/types, lang/sql, lang/json, lang/vba, lang/markdown, lang/web, fs/encoding, fs/project, editor/tabs, db/schema, db/ui, ai/assistant, ui/commands, ui/chrome, ui/preview, ui/md-live, ui/layout |
 | ui/preview.js | 574 | 49 | core/config, core/utils, core/state, core/icons, core/ui, lang/markdown, lang/md-edit, lang/web, fs/project, editor/tabs, editor/split, design/designer, ui/commands, ui/chrome, ui/md-assist, ui/md-live, ui/syntax-themes |
 | ui/md-assist.js | 347 | 21 | core/config, core/utils, core/state, core/icons, core/ui, lang/markdown, lang/md-edit, lang/web, fs/project, editor/tabs, ui/commands, ui/tree, ui/preview, ui/md-live, ui/syntax-themes, ui/diff |
 | ui/md-live.js | 1360 | 128 | core/utils, core/state, core/icons, core/ui, lang/markdown, lang/md-edit, ui/commands, ui/preview, ui/md-assist, ui/syntax-themes, ui/diff |
 | ui/syntax-themes.js | 352 | 21 | core/utils, core/state, core/icons, core/ui, lang/syntax, ui/commands, ui/chrome, ui/preview |
-| ui/diff.js | 128 | 11 | core/utils, core/state, core/icons, core/ui, lang/types, fs/encoding |
-| ui/dialogs.js | 182 | 8 | core/config, core/utils, core/state, core/icons, core/ui, lang/types, fs/project, editor/providers, ai/providers, ai/assistant, ui/commands, ui/chrome, ui/layout |
-| ui/layout.js | 189 | 14 | core/utils, core/state, core/icons, core/ui, lang/types, fs/project, editor/tabs, ai/assistant, git/panel, ui/commands, ui/chrome, ui/tree, ui/search, ui/outline, ui/preview, ui/md-assist, ui/diff, ui/projects |
+| ui/diff.js | 130 | 12 | core/utils, core/state, core/icons, core/ui, lang/types, fs/encoding |
+| ui/dialogs.js | 197 | 8 | core/config, core/utils, core/state, core/icons, core/ui, lang/types, fs/project, editor/providers, ai/providers, ai/assistant, ui/commands, ui/chrome, ui/layout, ui/history, ui/keys |
+| ui/layout.js | 195 | 14 | core/utils, core/state, core/icons, core/ui, lang/types, fs/project, editor/tabs, ai/assistant, git/panel, ui/commands, ui/chrome, ui/tree, ui/search, ui/outline, ui/preview, ui/md-assist, ui/diff, ui/projects |
+| ui/history.js | 104 | 18 | core/utils, core/state, core/ui, lang/types, fs/project, editor/tabs, ui/commands, ui/chrome, ui/diff |
+| ui/results.js | 65 | 9 | core/utils, core/state, core/icons, core/ui, editor/tabs, ui/commands, ui/search |
+| ui/keys.js | 61 | 6 | core/utils, core/state, core/icons, core/ui, ui/commands, ui/chrome, ui/layout |
+| ui/table-view.js | 40 | 1 | core/utils, core/state, core/ui, lang/table, editor/tabs, ui/commands, ui/text-tools, ui/chrome |
+| ui/npp.js | 183 | 20 | core/utils, core/state, core/icons, core/ui, fs/encoding, fs/project, editor/tabs, editor/marks, ui/commands, ui/text-tools, ui/chrome, ui/tree, ui/search, ui/history, ui/results |
 | ui/projects.js | 209 | 8 | core/utils, core/state, core/icons, core/ui, core/zip, fs/encoding, fs/vfs, fs/project, fs/templates, editor/tabs, ai/memory, ui/chrome, ui/tree, ui/preview, ui/dialogs |
-| ui/addin.js | 803 | 74 | core/utils, core/state, core/icons, core/ui, core/zip, lang/xml, lang/vba-links, lang/ribbon, fs/encoding, fs/ovba, fs/office, fs/vfs, fs/project, editor/tabs, ui/commands, ui/chrome, ui/tree, ui/projects, ui/addin-dock, ui/addin-tools, ui/pwa |
-| ui/addin-dock.js | 481 | 57 | core/utils, core/state, core/ui, lang/vba-links, lang/ribbon, fs/encoding, fs/office, fs/project, editor/tabs, ui/commands, ui/chrome, ui/tree, ui/layout, ui/addin, ui/addin-tools, ui/pwa |
-| ui/addin-tools.js | 192 | 17 | core/utils, core/state, core/icons, core/ui, lang/vba-links, lang/ribbon, lang/vba-rename, fs/encoding, fs/office, fs/project, editor/tabs, ui/commands, ui/chrome, ui/tree, ui/layout, ui/addin, ui/addin-dock |
-| ui/pwa.js | 126 | 11 | core/config, core/utils, core/state, core/ui, editor/tabs, ui/commands, ui/layout |
-| ui/mobile.js | 128 | 8 | core/utils, core/state, core/icons, core/ui, lang/types, editor/tabs, ui/commands, ui/chrome, ui/md-live |
+| ui/addin.js | 824 | 79 | core/utils, core/state, core/icons, core/ui, core/zip, lang/xml, lang/vba-links, lang/ribbon, fs/encoding, fs/ovba, fs/office, fs/vfs, fs/project, editor/tabs, ui/commands, ui/chrome, ui/tree, ui/projects, ui/addin-dock, ui/addin-tools, ui/pwa |
+| ui/addin-dock.js | 487 | 58 | core/utils, core/state, core/ui, lang/vba-links, lang/ribbon, fs/encoding, fs/office, fs/project, editor/tabs, ui/commands, ui/chrome, ui/tree, ui/layout, ui/addin, ui/addin-tools, ui/pwa |
+| ui/addin-tools.js | 193 | 17 | core/utils, core/state, core/icons, core/ui, lang/vba-links, lang/ribbon, lang/vba-rename, fs/encoding, fs/office, fs/project, editor/tabs, ui/commands, ui/chrome, ui/tree, ui/layout, ui/addin, ui/addin-dock |
+| ui/pwa.js | 129 | 11 | core/config, core/utils, core/state, core/ui, editor/tabs, ui/commands, ui/layout |
+| ui/mobile.js | 142 | 9 | core/utils, core/state, core/icons, core/ui, lang/types, editor/tabs, ui/commands, ui/chrome, ui/md-live |
 | ui/tour.js | 191 | 17 | core/utils, core/state, core/icons, core/ui, editor/tabs, design/canvas, design/designer, ui/commands, ui/chrome, ui/layout |
-| app.js | 93 | 3 | core/config, core/utils, core/state, core/icons, fs/project, editor/tabs, editor/providers, db/schema, ai/assistant, git/panel, design/designer, ui/commands, ui/text-tools, ui/chrome, ui/tree, ui/outline, ui/preview, ui/md-live, ui/syntax-themes, ui/layout, ui/pwa, ui/mobile, ui/tour |
+| app.js | 95 | 3 | core/config, core/utils, core/state, core/icons, fs/project, editor/tabs, editor/providers, db/schema, ai/assistant, git/panel, design/designer, ui/commands, ui/text-tools, ui/chrome, ui/tree, ui/outline, ui/preview, ui/md-live, ui/syntax-themes, ui/layout, ui/npp, ui/addin, ui/pwa, ui/mobile, ui/tour |
 
 (таблица — вывод `npm run map`; «зависит от» — чьи глобальные имена модуль использует)
 
@@ -167,6 +173,10 @@ core       константы, утилиты, состояние, иконки,
 - *Порядок записи:* сначала копия в `Исходник/Резерв/`, потом файл пользователя, потом `Пакет/`, последним — `Исходник/` (`adnWriteBack`, `adnDelivered`). Без копии файл не трогаем.
 - Файл чужой и недоверенный: разбор — с проверкой границ, в интерфейс — только `textContent`/`escHtml`.
 
+**Сохранность правок:** `saveTab()` сначала сверяет файл на диске (`checkExternal`), запоминает версию текста до записи — набранное во время записи остаётся несохранённым; автосохранение чужие изменения не затирает. Черновик отдельного файла хранится по номеру файла (`tab.fileId` из `recentTouch`), а не по имени. Пока идёт запись надстройки (`adn.hold`) или обмен с GitHub (`git.busy`), проект не закрывается.
+
+**Как в Notepad++:** `ui/results.js` — «Найти всё», `ui/history.js` — версии (`histAdd` из `markSaved`, прореживание `histThin`) и недавние файлы, `ui/keys.js` — свои клавиши (`settings.keys` поверх `KEYMAP` в `keysRebuild`), `ui/table-view.js` + `lang/table.js` — CSV, `ui/npp.js` — остальное (`nppInit` из `init`).
+
 **Обучение:** уроки `TOUR_LESSONS` (`ui/tour.js`): шаг — цель (селектор), текст, проверка `done()`.
 
 ## Точки расширения
@@ -189,7 +199,7 @@ core       константы, утилиты, состояние, иконки,
 ## Хранилища
 
 - `localStorage`, ключи с префиксом `codepad.`: `settings`, `ai` (настройки ИИ), `aiKeys` (ключи, если «Запомнить ключ»), `aiMode`, `ghToken`, `ghUser`, `dbList`, `dbActive`, `lastProject`, `untitledN` и др. `sessionStorage` — ключи «до закрытия вкладки».
-- IndexedDB `codepad` (`IDB` в `core/utils.js`): недавние проекты (`recent`), безымянные вкладки и черновики (`untitled`, `draft:…`), схемы и заметки БД (`dbschema:<база>`, `dbnotes:<база>`), чаты вне проекта (`aichats`, `aichat:g:…`). Файл надстройки, из которой разложен проект, — `addin:<id проекта>`. Проекты в браузере — `fs/vfs.js`.
+- IndexedDB `codepad` (`IDB` в `core/utils.js`): недавние проекты (`recent`), безымянные вкладки и черновики (`untitled`, `draft:…`), схемы и заметки БД (`dbschema:<база>`, `dbnotes:<база>`), чаты вне проекта (`aichats`, `aichat:g:…`). Файл надстройки, из которой разложен проект, — `addin:<id проекта>`. История версий — `hist:p:<проект>:<путь>`, `hist:f:<файл>`, список `histIndex`; недавние файлы — `recentFiles`, сеансы — `sessions`. Проекты в браузере — `fs/vfs.js`.
 - В проекте пользователя — папка `AI/`: `instructions.md`, `buffer.md`, `decisions.md`, `glossary.md`, `plan.md`, `db/` (схема и заметки), `chats/` (история, в `.gitignore`).
 - Кэш service worker: `codepad-shell-<версия>-<сборка>` (файлы CodePad), `codepad-cdn-v1` (библиотеки CDN).
 

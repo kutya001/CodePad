@@ -121,6 +121,12 @@ function aiEditsView(m) {
   return box;
 }
 async function aiApplyEdits(m) {
+  const stale = [];
+  for (const e of m.edits) {
+    const cur = e.base ? await readProjectText(e.path) : null;
+    if (cur != null && hashStr(normEol(cur)) !== e.base && normEol(cur) !== normEol(e.text)) stale.push(e.path);
+  }
+  if (stale.length && !(await confirmDialog('Файлы изменились после ответа ИИ', stale.join('\n') + '\n\nПрименение заменит их целиком, ваши новые правки пропадут.', { okLabel: 'Заменить', danger: true }))) return;
   const r = await aiApplyAll(m.edits.map(e => ({ path: e.path, code: e.text })), { title: 'Применить изменения ИИ' });
   if (r) { m.editsApplied = true; aiUpdateMsg(m); aiSaveChat(); }
 }
